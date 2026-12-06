@@ -31,7 +31,8 @@ def get_requests_session(
     full_user_agent = httpclient.format_user_agent(user_agent)
 
     session = requests.Session()
-    session.proxies.update({"http": proxy, "https": proxy})  # pyright: ignore[reportCallIssue, reportArgumentType]
+    if proxy:
+        session.proxies.update({"http": proxy, "https": proxy})
     session.headers.update({"user-agent": full_user_agent})
 
     return session
