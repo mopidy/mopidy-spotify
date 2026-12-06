@@ -35,7 +35,7 @@ class UnavailableError(Error):
 def system(service: str) -> Store:
     """Return storage backed by the optional system keyring package."""
     try:
-        import keyring as backend  # pyright: ignore[reportMissingImports]  # noqa: PLC0415
+        import keyring as backend  # noqa: PLC0415
     except ImportError as exc:
         msg = "Keyring backend is unavailable"
         raise UnavailableError(msg) from exc
