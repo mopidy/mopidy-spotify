@@ -156,5 +156,6 @@ dependency_groups = ["ruff"]
 commands = [["ruff", "format", "--check", "--diff", "{posargs:.}"]]
 
 [tool.tox.env.ty]
+extras = ["keyring"]
 dependency_groups = ["typing"]
 commands = [["ty", "check", "{posargs:src}"]]
