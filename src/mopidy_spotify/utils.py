@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from mopidy_spotify.web import LinkType, WebLink
 
 logger = logging.getLogger(__name__)
-TRACE = logging.getLevelName("TRACE")
+TRACE = logging.getLevelNamesMapping()["TRACE"]
 
 
 def get_requests_session(
