@@ -15,7 +15,7 @@ from mopidy_spotify._ext.uuid import uuid7
 from mopidy_spotify.oauth import manifest, state
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -99,7 +99,7 @@ class Store:
             raise KeyringWriteError(msg) from exc
 
     @contextmanager
-    def _locked(self) -> Iterator[None]:
+    def _locked(self) -> Generator[None]:
         try:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with FileLock(f"{self.path}.lock", mode=0o600):

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 
 def _sync_directory(path: Path) -> None:
@@ -41,7 +41,7 @@ def replace(
     path: Path,
     *,
     mode: int | None = None,
-) -> Iterator[BinaryIO]:
+) -> Generator[BinaryIO]:
     """Yield a temporary binary file and atomically replace ``path`` on success.
 
     The destination's parent directory must already exist. Content and the
