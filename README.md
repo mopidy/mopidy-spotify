@@ -229,10 +229,10 @@ To check for lints with ruff, run:
 ruff check .
 ```
 
-To check for type errors, use [pyright](https://microsoft.github.io/pyright/):
+To check for type errors, use [ty](https://docs.astral.sh/ty/):
 
 ```sh
-pyright .
+ty check
 ```
 
 ### Making a release
