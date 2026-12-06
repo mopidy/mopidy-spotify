@@ -749,7 +749,7 @@ class SpotifyOAuthClient(OAuthClient):
     ) -> Iterator[Mapping[str, Any]]:
         if web_link.type != LinkType.ARTIST:
             logger.error("Expecting Spotify artist URI")
-            return []
+            return
 
         pages = self.get_all(
             f"artists/{web_link.id}/albums",
