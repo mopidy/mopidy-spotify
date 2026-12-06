@@ -35,11 +35,11 @@ class UnavailableError(Error):
 def system(service: str) -> Store:
     """Return storage backed by the optional system keyring package."""
     try:
-        import keyring as backend  # pyright: ignore[reportMissingImports]  # noqa: PLC0415
+        import keyring as backend  # noqa: PLC0415
     except ImportError as exc:
         msg = "Keyring backend is unavailable"
         raise UnavailableError(msg) from exc
-    return _System(service, backend)  # type: ignore[arg-type]
+    return _System(service, backend)
 
 
 def memory() -> Store:
@@ -53,15 +53,15 @@ def memory() -> Store:
 class _Backend(Protocol):
     """Subset of the optional keyring module used by the facade."""
 
-    def get_password(self, service: str, username: str) -> str | None:
+    def get_password(self, *, service_name: str, username: str) -> str | None:
         """Return the addressed password, or ``None`` when absent."""
         ...
 
-    def set_password(self, service: str, username: str, password: str) -> None:
+    def set_password(self, *, service_name: str, username: str, password: str) -> None:
         """Replace the addressed password."""
         ...
 
-    def delete_password(self, service: str, username: str) -> None:
+    def delete_password(self, *, service_name: str, username: str) -> None:
         """Remove the addressed password."""
         ...
 
@@ -80,7 +80,7 @@ class _System(Store):
         Callers own any redacting wrapper and should apply it immediately.
         """
         try:
-            value = self.backend.get_password(self.service, key)
+            value = self.backend.get_password(service_name=self.service, username=key)
         except Error:
             raise
         except Exception as exc:
@@ -92,7 +92,9 @@ class _System(Store):
     def save(self, key: str, value: str) -> None:
         """Save a raw secret string at this explicit storage sink."""
         try:
-            self.backend.set_password(self.service, key, value)
+            self.backend.set_password(
+                service_name=self.service, username=key, password=value
+            )
         except Error:
             raise
         except Exception as exc:
@@ -103,8 +105,11 @@ class _System(Store):
     def clear(self, key: str) -> None:
         """Remove the addressed secret, succeeding when it is absent."""
         try:
-            if self.backend.get_password(self.service, key) is not None:
-                self.backend.delete_password(self.service, key)
+            if (
+                self.backend.get_password(service_name=self.service, username=key)
+                is not None
+            ):
+                self.backend.delete_password(service_name=self.service, username=key)
         except Exception as exc:
             msg = f"Could not clear keyring entry for {self.service}/{key}"
             raise Error(msg) from exc

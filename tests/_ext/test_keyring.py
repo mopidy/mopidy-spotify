@@ -9,14 +9,14 @@ class MemoryBackend:
     def __init__(self) -> None:
         self.values: dict[tuple[str, str], str] = {}
 
-    def get_password(self, service: str, username: str) -> str | None:
-        return self.values.get((service, username))
+    def get_password(self, *, service_name: str, username: str) -> str | None:
+        return self.values.get((service_name, username))
 
-    def set_password(self, service: str, username: str, password: str) -> None:
-        self.values[service, username] = password
+    def set_password(self, *, service_name: str, username: str, password: str) -> None:
+        self.values[service_name, username] = password
 
-    def delete_password(self, service: str, username: str) -> None:
-        del self.values[service, username]
+    def delete_password(self, *, service_name: str, username: str) -> None:
+        del self.values[service_name, username]
 
 
 @pytest.fixture(params=["memory", "system"])
@@ -48,9 +48,12 @@ def test_system_save_trusts_backend_without_readback():
     with mock.patch.dict("sys.modules", {"keyring": backend}):
         store = keyring.system("service")
 
-    store.save("secret-id", "secret-value")
+    value = "secret-value"
+    store.save("secret-id", value)
 
-    backend.set_password.assert_called_once_with("service", "secret-id", "secret-value")
+    backend.set_password.assert_called_once_with(
+        service_name="service", username="secret-id", password=value
+    )
     backend.get_password.assert_not_called()
 
 

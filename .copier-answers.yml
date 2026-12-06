@@ -1,5 +1,5 @@
-_commit: v2.5.0
-_src_path: gh:mopidy/mopidy-ext-template
+_commit: v2.6.0
+_src_path: https://github.com/mopidy/mopidy-ext-template.git
 author_email: stein.magnus@jodal.no
 author_full_name: Stein Magnus Jodal
 dist_name: mopidy-spotify

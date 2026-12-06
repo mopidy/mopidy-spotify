@@ -44,9 +44,9 @@ dev = [
     { include-group = "tests" },
     { include-group = "typing" },
 ]
-ruff = ["ruff"]
+ruff = ["ruff == 0.17.6"]
 tests = ["pytest >= 8.3", "pytest-cov >= 5.0", "responses >= 0.25"]
-typing = ["pyright"]
+typing = ["ty == 1.1.0"]
 
 
 [tool.coverage.paths]
@@ -57,15 +57,6 @@ source_pkgs = ["mopidy_spotify"]
 
 [tool.coverage.report]
 show_missing = true
-
-
-[tool.pyright]
-pythonVersion = "3.13"
-typeCheckingMode = "standard"
-# Not all dependencies have type hints:
-reportMissingTypeStubs = false
-# Already covered by ruff's flake8-self checks:
-reportPrivateImportUsage = false
 
 
 [tool.pytest.ini_options]
@@ -132,9 +123,9 @@ env_list = [
     "3.13",
     "3.14",
     "3.15",
-    "pyright",
     "ruff-check",
     "ruff-format",
+    "ty",
 ]
 
 [tool.tox.env_run_base]
@@ -154,10 +145,6 @@ commands = [
 base_python = ["python3.13"]
 uv_resolution = "lowest-direct"
 
-[tool.tox.env.pyright]
-dependency_groups = ["typing"]
-commands = [["pyright", "{posargs:src}"]]
-
 [tool.tox.env.ruff-check]
 skip_install = true
 dependency_groups = ["ruff"]
@@ -167,3 +154,8 @@ commands = [["ruff", "check", "{posargs:.}"]]
 skip_install = true
 dependency_groups = ["ruff"]
 commands = [["ruff", "format", "--check", "--diff", "{posargs:.}"]]
+
+[tool.tox.env.ty]
+extras = ["keyring"]
+dependency_groups = ["typing"]
+commands = [["ty", "check", "{posargs:src}"]]
