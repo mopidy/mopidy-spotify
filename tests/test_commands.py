@@ -144,6 +144,20 @@ def test_logout_clears_credentials_when_auth_state_cleanup_fails(tmp_path: Path)
     assert not auth_state_path.exists()
 
 
+def test_logout_clears_web_authorization_when_playback_path_is_blocked(tmp_path: Path):
+    config = Config({"core": {"data_dir": tmp_path}})
+    auth_store = store.Store(Extension.get_auth_state_path(config))
+    auth_store.persist_pkce_authorization(SecretStr("refresh-token"))
+    (Extension.get_data_dir(config) / "credentials-cache").write_text("blocked")
+
+    with mock.patch.object(Config, "get_global", return_value=config):
+        logout()
+
+    snapshot = auth_store.load()
+    assert snapshot is not None
+    assert snapshot.state == state.Cleared(mode="pkce")
+
+
 def test_auth_command_stores_refresh_token(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

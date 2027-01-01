@@ -100,11 +100,10 @@ def playback() -> int:
 @app.command(help="Logout from Spotify account.")
 def logout() -> None:
     config = Config.get_global()
-    credentials_dir = Extension.get_credentials_dir(config)
-    auth_state_path = Extension.get_auth_state_path(config)
 
     credentials_cleared = True
     try:
+        credentials_dir = Extension.get_credentials_dir(config)
         for root, dirs, files in os.walk(credentials_dir, topdown=False):
             root_path = Path(root)
             for name in files:
@@ -122,6 +121,7 @@ def logout() -> None:
 
     auth_state_cleared = True
     try:
+        auth_state_path = Extension.get_auth_state_path(config)
         store.Store(auth_state_path).clear()
         logger.debug(f"Cleared file {auth_state_path}")
     except Exception as error:  # noqa: BLE001
