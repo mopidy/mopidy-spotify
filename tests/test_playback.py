@@ -71,3 +71,19 @@ def test_on_source_setup_bitrate_string(
     provider.on_source_setup(mock_source)
 
     assert mock.call("bitrate", "320") in mock_source.set_property.mock_calls
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_on_source_setup_reports_missing_credential(
+    config: dict[str, Any],
+    provider: backend.SpotifyPlaybackProvider,
+    caplog: pytest.LogCaptureFixture,
+    stored: bool,
+):
+    if stored:
+        cred_dir = backend.Extension.get_credentials_dir(config)
+        (cred_dir / "credentials.json").write_text("playback-credentials")
+
+    provider.on_source_setup(mock.MagicMock())
+
+    assert ("Run `mopidy spotify auth playback`" in caplog.text) is not stored
