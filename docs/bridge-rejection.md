@@ -33,8 +33,8 @@ or Web API 401/403 responses.
 
 Bridge credentials already exist in plaintext configuration. Scrypt is likely
 overkill for generated secrets, but makes guessing from the stored hash more
-expensive. The fingerprint is omitted from diagnostics and stored only in bridge error
-state—not configured or PKCE state.
+expensive. The fingerprint is omitted from diagnostics and stored only in bridge
+error state—not configured or PKCE state.
 
 Old manifests remain readable. Clear or replace fingerprinted error state before
 downgrading to a version that rejects the new field.

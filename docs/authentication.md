@@ -278,7 +278,8 @@ The keyring must be accessible and unlocked for the Mopidy user, especially for
 headless services. `--storage keyring` is strict: failure to save the returned
 token fails authorization without selecting plaintext storage. `--storage plaintext`
 is also strict: it stores the new token only in the protected file. When replacing
-keyring authorization, it still attempts best-effort cleanup of the old keyring entry.
+keyring authorization, it still attempts best-effort cleanup of the old keyring
+entry.
 
 For services without a desktop session, follow
 [keyring's headless Linux setup guide](https://pypi.org/project/keyring/#user-content-using-keyring-on-headless-linux-systems)

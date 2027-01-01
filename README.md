@@ -50,7 +50,7 @@ Working support for the following features is currently available:
   for some platforms.
 
 **We currently prefer a forked version of this plugin which provides better logging.**
-Details in release notes [here](https://github.com/kingosticks/gst-plugins-rs-build/releases/latest).
+See the [release notes of the fork](https://github.com/kingosticks/gst-plugins-rs-build/releases/latest).
 
 Verify the GStreamer spotify plugin is correctly installed:
 
@@ -146,7 +146,8 @@ The following configuration values are available:
 - `spotify/allow_cache`: Whether to allow caching. The cache is stored in a
   "spotify" directory within Mopidy's `core/cache_dir`. Defaults to `true`.
 
-- `spotify/cache_size`: Maximum cache size in MiB. Set to `0` for unlimited. Defaults to `8192`.
+- `spotify/cache_size`: Maximum cache size in MiB. Set to `0` for
+  unlimited. Defaults to `8192`.
 
 - `spotify/allow_playlists`: Whether or not playlists should be exposed.
   Defaults to `true`.
@@ -160,9 +161,11 @@ The following configuration values are available:
 - `spotify/search_track_count`: Maximum number of tracks returned in search
   results. Number between 0 and 50. Defaults to 50.
 
-- `spotify/username`: Deprecated since v5.0.0. Please remove from your configuration file.
+- `spotify/username`: Deprecated since v5.0.0. Please remove from your
+  configuration file.
 
-- `spotify/password`: Deprecated since v5.0.0. Please remove from your configuration file.
+- `spotify/password`: Deprecated since v5.0.0. Please remove from your
+  configuration file.
 
 ## Project resources
 
