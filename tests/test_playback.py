@@ -2,15 +2,9 @@ from typing import Any
 from unittest import mock
 
 import pytest
-from mopidy import audio
 from mopidy import backend as backend_api
 
 from mopidy_spotify import backend
-
-
-@pytest.fixture
-def audio_mock() -> mock.Mock:
-    return mock.Mock(spec=audio.Audio)
 
 
 @pytest.fixture
@@ -21,10 +15,8 @@ def backend_mock(config: dict[str, Any]) -> mock.Mock:
 
 
 @pytest.fixture
-def provider(
-    audio_mock: mock.Mock, backend_mock: mock.Mock
-) -> backend.SpotifyPlaybackProvider:
-    return backend.SpotifyPlaybackProvider(audio=audio_mock, backend=backend_mock)
+def provider(backend_mock: mock.Mock) -> backend.SpotifyPlaybackProvider:
+    return backend.SpotifyPlaybackProvider(backend=backend_mock)
 
 
 def test_is_a_playback_provider(provider: backend.SpotifyPlaybackProvider):

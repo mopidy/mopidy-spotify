@@ -14,7 +14,7 @@ from tests import ThreadJoiner
 
 
 def get_backend(config: dict[str, Any]):
-    obj = backend.SpotifyBackend(config=config, audio=None)
+    obj = backend.SpotifyBackend(config=config)
     obj._web_client = mock.Mock()
     return obj
 

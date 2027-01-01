@@ -12,7 +12,6 @@ from mopidy_spotify.oauth import providers, store
 from mopidy_spotify.oauth.source import SpotifyAccessTokenSource
 
 if TYPE_CHECKING:
-    from mopidy.audio import AudioProxy
     from mopidy.config import Config
 
     from mopidy_spotify.types import SpotifyConfig
@@ -23,16 +22,15 @@ logger = logging.getLogger(__name__)
 class SpotifyBackend(pykka.ThreadingActor, backend.Backend):
     uri_schemes: ClassVar[list[UriScheme]] = [UriScheme("spotify")]
 
-    def __init__(self, *, config: Config, audio: AudioProxy) -> None:
+    def __init__(self, *, config: Config) -> None:
         super().__init__()
 
         self._config = config
-        self._audio = audio
         self._bitrate = config["spotify"]["bitrate"]
         self._web_client = None
 
         self.library = library.SpotifyLibraryProvider(backend=self)
-        self.playback = SpotifyPlaybackProvider(audio=audio, backend=self)
+        self.playback = SpotifyPlaybackProvider(backend=self)
         if config["spotify"]["allow_playlists"]:
             self.playlists = playlists.SpotifyPlaylistsProvider(backend=self)
         else:
