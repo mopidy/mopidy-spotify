@@ -96,7 +96,13 @@ commands. Otherwise, run the commands as the same user that runs Mopidy.
 
    Open the link and approve access. The command finishes by itself.
 
-3. Start Mopidy.
+3. Check the result:
+
+   ```sh
+   mopidy spotify auth status
+   ```
+
+4. Start Mopidy.
 
 To remove all saved access, run `mopidy spotify logout`.
 

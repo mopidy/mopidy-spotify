@@ -573,3 +573,17 @@ def test_playback_auth_reports_failure(
         assert commands.playback() == 1
 
     assert "went wrong" in caplog.text
+
+
+def test_auth_status_prints_each_line(capsys: pytest.CaptureFixture[str]):
+    config = Config({})
+    with (
+        mock.patch.object(Config, "get_global", return_value=config),
+        mock.patch.object(
+            commands.auth_status, "describe", return_value=("web line", "playback line")
+        ) as describe,
+    ):
+        commands.status()
+
+    describe.assert_called_once_with(config)
+    assert capsys.readouterr().out.splitlines() == ["web line", "playback line"]

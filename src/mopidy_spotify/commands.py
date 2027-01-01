@@ -8,6 +8,7 @@ import cyclopts
 from mopidy.config import Config
 
 from mopidy_spotify import Extension, playback_auth
+from mopidy_spotify import status as auth_status
 from mopidy_spotify.oauth import flow, store
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,12 @@ def playback() -> int:
 
     print("\nPlayback credentials successfully stored.")  # noqa: T201
     return 0
+
+
+@auth_app.command(help="Show authorization status.")
+def status() -> None:
+    for line in auth_status.describe(Config.get_global()):
+        print(line)  # noqa: T201
 
 
 @app.command(help="Logout from Spotify account.")
