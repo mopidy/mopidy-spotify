@@ -528,3 +528,34 @@ def test_legacy_flag_rejects_storage_option_without_clearing(
         assert result.value.code == 1
 
     assert auth_store.load() == previous
+
+
+def test_playback_auth_reports_success(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    config = Config({"core": {"data_dir": tmp_path}})
+    with (
+        mock.patch.object(Config, "get_global", return_value=config),
+        mock.patch.object(commands.playback_auth, "authorize") as authorize,
+    ):
+        assert commands.playback() == 0
+
+    authorize.assert_called_once_with(config)
+    assert "Playback credentials successfully stored." in capsys.readouterr().out
+
+
+def test_playback_auth_reports_failure(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    config = Config({"core": {"data_dir": tmp_path}})
+    with (
+        mock.patch.object(Config, "get_global", return_value=config),
+        mock.patch.object(
+            commands.playback_auth,
+            "authorize",
+            side_effect=commands.playback_auth.PlaybackAuthError("went wrong"),
+        ),
+    ):
+        assert commands.playback() == 1
+
+    assert "went wrong" in caplog.text

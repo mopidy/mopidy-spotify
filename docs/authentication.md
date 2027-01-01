@@ -9,8 +9,42 @@ on a server run by a Mopidy maintainer.
 This document explains the security and recovery decisions for maintainers.
 See the [README](../README.md#configuration) for user setup instructions.
 
-Playback credentials are separate from Web authorization; authorizing one does
-not authorize the other.
+## Separate authorization systems
+
+Spotify's public Web API and librespot playback require different credentials:
+
+- `mopidy spotify auth web` runs the local PKCE flow documented below and
+  stores Web API authorization in `auth.json`.
+- `mopidy spotify auth playback` runs the device authorization flow described
+  under [Playback authorization](#playback-authorization) and stores reusable
+  librespot credentials in `credentials-cache/credentials.json`.
+- Bare `mopidy spotify auth` displays command help. It is reserved for
+  eventually running both authorization flows.
+
+The credentials are not interchangeable. Public Web API tokens fail librespot
+playback with `INVALID_CREDENTIALS`. Desktop-client playback credentials do not
+work with Spotify's public Web API. `spotifyaudiosrc` logs in with the credential
+in `credentials-cache`.
+
+### Playback authorization
+
+`playback_auth.authorize()` gets an access token with the OAuth device
+authorization flow ([RFC 8628](https://datatracker.ietf.org/doc/html/rfc8628)).
+The user approves access on any device, so the machine that runs Mopidy does not
+need a browser or an open port.
+
+The flow uses the client ID of Spotify's desktop app, because Spotify rejects
+playback tokens from other client IDs. librespot has the same client ID in its
+session configuration. The two must match: Spotify binds the credentials to the
+client ID.
+
+`spotifyaudiosrc` then exchanges the token for reusable credentials. It does this
+when `access-token` is set and the `cache-credentials` directory has no
+`credentials.json`.
+
+The exchange writes to a temporary directory inside `credentials-cache`. Only a
+successful login replaces `credentials.json`, so a failed or aborted authorization
+leaves the saved credentials unchanged. The access token is not saved or printed.
 
 ## Actors and trust boundaries
 

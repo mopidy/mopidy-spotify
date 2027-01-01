@@ -7,7 +7,7 @@ from typing import Annotated
 import cyclopts
 from mopidy.config import Config
 
-from mopidy_spotify import Extension
+from mopidy_spotify import Extension, playback_auth
 from mopidy_spotify.oauth import flow, store
 
 logger = logging.getLogger(__name__)
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 app = cyclopts.App(help="Spotify extension commands.")
 auth_app = cyclopts.App(
     name="auth",
-    help="Authorize Spotify access.",
+    help="Authorize Spotify Web API and playback access.",
 )
 app.command(auth_app)
 
@@ -82,6 +82,19 @@ def web(
     writer = flow.authorization_writer(store.Store(auth_state_path), storage)
     auth_flow = flow.AuthFlow(config, persist_authorization=writer)
     return run_auth_command(auth_flow)
+
+
+@auth_app.command(help="Authorize librespot playback credentials.")
+def playback() -> int:
+    config = Config.get_global()
+    try:
+        playback_auth.authorize(config)
+    except playback_auth.PlaybackAuthError as exc:
+        logger.error(str(exc))  # noqa: TRY400
+        return 1
+
+    print("\nPlayback credentials successfully stored.")  # noqa: T201
+    return 0
 
 
 @app.command(help="Logout from Spotify account.")
