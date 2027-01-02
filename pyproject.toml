@@ -17,7 +17,7 @@ dynamic = ["version"]
 dependencies = [
     "filelock >= 3.18",
     "httpx >= 0.28.1",
-    "mopidy >= 4.0.2",
+    "mopidy >= 4.1.0",
     "pykka >= 4.1",
 ]
 

@@ -37,7 +37,7 @@ Working support for the following features is currently available:
 - A Spotify Premium subscription. Mopidy-Spotify **does not** work with Spotify
   Free.
 
-- Mopidy >= 4.0. The music server that Mopidy-Spotify extends.
+- Mopidy >= 4.1. The music server that Mopidy-Spotify extends.
 
 - `gst-plugin-spotify`, the
   [GStreamer Rust plugin](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs)
