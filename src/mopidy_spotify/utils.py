@@ -5,12 +5,13 @@ import itertools
 import logging
 import operator
 import time
+from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
 import httpx
 from mopidy import httpclient
 
-from mopidy_spotify import Extension, __version__
+from mopidy_spotify import Extension
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
@@ -24,7 +25,11 @@ TRACE = logging.getLevelNamesMapping()["TRACE"]
 
 
 def get_httpx_client(proxy_config: ProxyConfig | None) -> httpx.Client:
-    user_agent = f"{Extension.dist_name}/{__version__}"
+    try:
+        ext_version = version(Extension.dist_name)
+    except PackageNotFoundError:
+        ext_version = "0.0.0+local"
+    user_agent = f"{Extension.dist_name}/{ext_version}"
     return httpx.Client(
         proxy=httpclient.format_proxy(proxy_config) if proxy_config else None,
         headers={"user-agent": httpclient.format_user_agent(user_agent)},
