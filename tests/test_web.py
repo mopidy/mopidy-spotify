@@ -1977,6 +1977,26 @@ class TestSpotifyOAuthClient:
         assert spotify_client.user_id is None
         assert "Failed to load Spotify user profile" in caplog.text
 
+    def test_get_one_unauthorized_tells_how_to_authorize(
+        self,
+        httpx_mock: HTTPXMock,
+        spotify_client: web.SpotifyOAuthClient,
+        caplog: pytest.LogCaptureFixture,
+    ):
+        httpx_mock.add_response(
+            method="GET",
+            url=url("foo"),
+            status_code=401,
+            json={"error": {"status": 401, "message": "Invalid access token"}},
+        )
+
+        result = spotify_client.get_one("foo")
+
+        assert result == {}
+        assert (
+            "Run `mopidy spotify auth webapi`, and then restart Mopidy" in caplog.text
+        )
+
     def test_get_one_error(
         self,
         httpx_mock: HTTPXMock,

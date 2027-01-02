@@ -297,10 +297,8 @@ class OAuthClient:
 
         if status_code == HTTPStatus.UNAUTHORIZED:
             logger.error(
-                "Authorization failed, not attempting Spotify API "
-                "request. Please get new credentials from "
-                "https://www.mopidy.com/authenticate and/or restart "
-                "Mopidy to resolve this problem."
+                "Spotify authorization failed. Run `mopidy spotify auth webapi`, "
+                "and then restart Mopidy."
             )
         return result
 
