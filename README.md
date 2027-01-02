@@ -66,7 +66,7 @@ Install by running:
 sudo python3 -m pip install --break-system-packages mopidy-spotify
 ```
 
-See https://mopidy.com/ext/spotify/ for alternative installation methods.
+See <https://mopidy.com/ext/spotify/> for alternative installation methods.
 
 ## Configuration
 
