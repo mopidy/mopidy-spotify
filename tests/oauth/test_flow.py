@@ -57,24 +57,23 @@ def test_exchange_authorization_code_uses_configured_timeout(
 
     with mock.patch.object(
         requests.Session,
-        "send",
+        "request",
         return_value=response,
-    ) as send:
+    ) as request:
         result = _exchange_authorization_code(
             Config({"proxy": {}, "spotify": {"timeout": configured}}),
             "code-123",
             "verifier-123",
         )
 
-    request = send.call_args.args[0]
-    assert request.url == "https://accounts.spotify.com/api/token"
-    assert request.body == (
-        "client_id=f88ee52f92724d51b7579a1d1cdb3128&"
-        "grant_type=authorization_code&code=code-123&"
-        "redirect_uri=https%3A%2F%2Fmopidy.com%2Fauth%2Fspotify&"
-        "code_verifier=verifier-123"
+    request.assert_called_once_with(
+        "POST",
+        "https://accounts.spotify.com/api/token",
+        data=pkce.exchange_code_request("code-123", "verifier-123").data,
+        json=None,
+        auth=None,
+        timeout=expected,
     )
-    assert send.call_args.kwargs["timeout"] == expected
     assert result == TokenExchangeResponse(refresh_token="token-123")  # noqa: S106
     assert "token-123" not in repr(result)
 
@@ -94,7 +93,7 @@ def test_exchange_authorization_code_sanitizes_validation_error(
     caplog.set_level("DEBUG", logger="mopidy_spotify.oauth.flow")
 
     with (
-        mock.patch.object(requests.Session, "send", return_value=response),
+        mock.patch.object(requests.Session, "request", return_value=response),
         pytest.raises(ValueError, match="invalid token response") as exc_info,
     ):
         _exchange_authorization_code(
@@ -113,7 +112,7 @@ def test_exchange_authorization_code_reports_network_failure():
     with (
         mock.patch.object(
             requests.Session,
-            "send",
+            "request",
             side_effect=requests.ConnectionError("Spotify is unreachable"),
         ),
         pytest.raises(ValueError, match="Spotify is unreachable") as exc_info,
@@ -133,7 +132,7 @@ def test_exchange_authorization_code_reports_invalid_json():
     response._content = b"not-json"
 
     with (
-        mock.patch.object(requests.Session, "send", return_value=response),
+        mock.patch.object(requests.Session, "request", return_value=response),
         pytest.raises(ValueError, match="invalid token response") as exc_info,
     ):
         _exchange_authorization_code(
@@ -151,7 +150,7 @@ def test_exchange_authorization_code_requires_token_or_error():
     response._content = b"{}"
 
     with (
-        mock.patch.object(requests.Session, "send", return_value=response),
+        mock.patch.object(requests.Session, "request", return_value=response),
         pytest.raises(ValueError, match="missing refresh_token"),
     ):
         _exchange_authorization_code(

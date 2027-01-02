@@ -25,6 +25,7 @@ from mopidy_spotify.oauth.tokens import (
     OAuthErrorResponse,
     OAuthTokenRefreshError,
     OAuthTokenResponse,
+    TokenRequest,
 )
 
 if TYPE_CHECKING:
@@ -192,14 +193,11 @@ class OAuthClient:
 
     def _exchange_token(
         self,
-        request: requests.Request,
+        request: TokenRequest,
     ) -> tuple[OAuthTokenResponse | OAuthErrorResponse, int]:
         logger.debug(f"Fetching OAuth token from {request.url}")
-        if request.method is None or not isinstance(request.url, str):
-            msg = "invalid token request"
-            raise OAuthTokenRefreshError(msg)
         result = self._request_with_retries(
-            request.method,
+            "POST",
             request.url,
             auth=request.auth,
             data=request.data,

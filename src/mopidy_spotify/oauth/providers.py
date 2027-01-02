@@ -19,13 +19,12 @@ from typing import (
     runtime_checkable,
 )
 
-import requests
-
 from mopidy_spotify.oauth import credentials, pkce, state
 from mopidy_spotify.oauth.tokens import (
     OAuthErrorResponse,
     OAuthTokenRefreshError,
     OAuthTokenResponse,
+    TokenRequest,
 )
 
 if TYPE_CHECKING:
@@ -41,7 +40,7 @@ class RefreshProvider(Protocol):
 
     def supports(self, auth_state: state.State | None) -> bool: ...
 
-    def request(self, auth_state: state.State | None) -> requests.Request: ...
+    def request(self, auth_state: state.State | None) -> TokenRequest: ...
 
     def process(
         self,
@@ -63,13 +62,12 @@ class PkceProvider(RefreshProvider):
         return isinstance(auth_state, state.PkceAuthorized)
 
     @override
-    def request(self, auth_state: state.State | None) -> requests.Request:
+    def request(self, auth_state: state.State | None) -> TokenRequest:
         if not self.supports(auth_state):
             msg = "missing PKCE authorization state"
             raise OAuthTokenRefreshError(msg)
 
-        return requests.Request(
-            "POST",
+        return TokenRequest(
             SPOTIFY_REFRESH_URL,
             data={
                 "client_id": pkce.CLIENT_ID,
@@ -132,14 +130,13 @@ class BridgeProvider(RefreshProvider):
                 return False  # PKCE authorization belongs to the PKCE provider.
 
     @override
-    def request(self, auth_state: state.State | None) -> requests.Request:
+    def request(self, auth_state: state.State | None) -> TokenRequest:
         credentials = self._credentials()
         if credentials is None or not self.supports(auth_state):
             msg = "bridge authorization unavailable"
             raise OAuthTokenRefreshError(msg)
 
-        return requests.Request(
-            "POST",
+        return TokenRequest(
             BRIDGE_REFRESH_URL,
             auth=credentials,
             data={"grant_type": "client_credentials"},

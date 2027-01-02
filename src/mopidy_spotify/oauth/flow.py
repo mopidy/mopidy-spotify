@@ -126,11 +126,13 @@ def _exchange_authorization_code(
     config: Config, code: str, verifier: str
 ) -> TokenExchangeResponse:
     session = utils.get_requests_session(config.get("proxy", {}))
-    request = session.prepare_request(pkce.exchange_code_request(code, verifier))
+    request = pkce.exchange_code_request(code, verifier)
     timeout = max(config.get("spotify", {}).get("timeout", 10), 1)
 
     try:
-        payload = session.send(request, timeout=timeout).json()
+        payload = session.post(
+            request.url, data=request.data, auth=request.auth, timeout=timeout
+        ).json()
     except ValueError as exc:
         msg = "invalid token response."
         raise ValueError(msg) from exc

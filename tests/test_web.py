@@ -19,7 +19,7 @@ from mopidy_spotify._ext import keyring as keyring_ext
 from mopidy_spotify.oauth import pkce, providers, state
 from mopidy_spotify.oauth import store as auth_store
 from mopidy_spotify.oauth.source import SpotifyAccessTokenSource
-from mopidy_spotify.oauth.tokens import TokenExchange
+from mopidy_spotify.oauth.tokens import TokenExchange, TokenRequest
 
 
 def _spotify_client(
@@ -309,7 +309,7 @@ def test_generic_oauth_client_exchanges_token_from_injected_source():
     )
 
     def refresh(exchange: TokenExchange) -> web.OAuthTokenResponse:
-        token, status = exchange(requests.Request("POST", "https://example.com/token"))
+        token, status = exchange(TokenRequest("https://example.com/token", data={}))
         assert status == 200
         assert isinstance(token, web.OAuthTokenResponse)
         return token
@@ -321,29 +321,6 @@ def test_generic_oauth_client_exchanges_token_from_injected_source():
     assert client.token() == "other-provider-token"
     assert client._headers["Authorization"] == "Bearer other-provider-token"
     source.refresh.assert_called_once()
-
-
-@responses.activate
-@pytest.mark.parametrize(
-    "token_request",
-    [requests.Request(url="https://example.com/token"), requests.Request("POST")],
-    ids=["missing-method", "missing-url"],
-)
-def test_generic_oauth_client_rejects_incomplete_token_request(
-    token_request: requests.Request, caplog: pytest.LogCaptureFixture
-):
-    def refresh(exchange: TokenExchange) -> web.OAuthTokenResponse:
-        token, _ = exchange(token_request)
-        assert isinstance(token, web.OAuthTokenResponse)
-        return token
-
-    source = mock.Mock()
-    source.refresh.side_effect = refresh
-    client = web.OAuthClient(base_url="https://example.com", token_source=source)
-
-    assert client.token() is None
-    assert not responses.calls
-    assert "OAuth token refresh failed: invalid token request" in caplog.text
 
 
 @responses.activate

@@ -13,7 +13,7 @@ import secrets
 import urllib.parse
 from dataclasses import dataclass
 
-import requests
+from mopidy_spotify.oauth.tokens import TokenRequest
 
 CLIENT_ID = "f88ee52f92724d51b7579a1d1cdb3128"
 REDIRECT_URI = "https://mopidy.com/auth/spotify"
@@ -115,9 +115,8 @@ def _parse_base64_query_string(result: str) -> dict[str, str] | None:
     return dict(urllib.parse.parse_qsl(decoded_result, keep_blank_values=True))
 
 
-def exchange_code_request(code: str, verifier: str) -> requests.Request:
-    return requests.Request(
-        "POST",
+def exchange_code_request(code: str, verifier: str) -> TokenRequest:
+    return TokenRequest(
         "https://accounts.spotify.com/api/token",
         data={
             "client_id": CLIENT_ID,
