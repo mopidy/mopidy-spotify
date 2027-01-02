@@ -574,6 +574,26 @@ class TestWebToAlbum:
 
         assert list(album.artists) == []
 
+    @pytest.mark.parametrize(
+        ("release_date", "expected"),
+        [
+            ("1981", "1981"),
+            ("1981-12", "1981-12"),
+            ("1981-12-15", "1981-12-15"),
+            ("0000", None),
+            (None, None),
+        ],
+    )
+    def test_sets_date(
+        self,
+        web_album_mock: dict[str, Any],
+        release_date: str | None,
+        expected: str | None,
+    ):
+        web_album_mock["release_date"] = release_date
+
+        assert translator.web_to_album(web_album_mock).date == expected
+
     def test_web_to_album_tracks(self, web_album_mock: dict[str, Any]):
         tracks = translator.web_to_album_tracks(web_album_mock)
 
@@ -644,6 +664,11 @@ class TestWebToTrack:
         assert track.track_no == 7
         assert track.disc_no == 1
         assert track.length == 174300
+
+    def test_sets_date_from_album(self, web_track_mock: dict[str, Any]):
+        web_track_mock["album"]["release_date"] = "1981-12-15"
+
+        assert translator.web_to_track(web_track_mock).date == "1981-12-15"
 
     def test_sets_bitrate(self, web_track_mock: dict[str, Any]):
         track = translator.web_to_track(web_track_mock, bitrate=100)

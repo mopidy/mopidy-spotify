@@ -293,10 +293,14 @@ def web_to_album(web_album: Mapping[str, Any]) -> Album | None:
     artists = [a for a in artists if a]
 
     name = web_album.get("name", "Unknown album")
+    date = web_album.get("release_date")
+    if date == "0000":  # Spotify does not know the release date.
+        date = None
     return Album(
         uri=ref.uri,
         name=name,
         artists=frozenset(artists),
+        date=date,
     )
 
 
@@ -327,6 +331,7 @@ def web_to_track(
         name=ref.name,
         artists=frozenset(artists),
         album=album,
+        date=album.date if album else None,
         length=DurationMs(duration_ms) if duration_ms is not None else None,
         disc_no=int_or_none(web_track.get("disc_number")),
         track_no=int_or_none(web_track.get("track_number")),
