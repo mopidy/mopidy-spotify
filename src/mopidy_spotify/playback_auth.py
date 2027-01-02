@@ -54,7 +54,7 @@ def authorize(config: Config, *, write_output: Callable[..., None] = print) -> N
         msg = "Could not find spotifyaudiosrc. Install gst-plugin-spotify."
         raise PlaybackAuthError(msg)
 
-    session = utils.get_requests_session(config.get("proxy", {}))
+    client = utils.get_httpx_client(config.get("proxy", {}))
     timeout = max(config.get("spotify", {}).get("timeout", 10), 1)
 
     try:
@@ -63,7 +63,7 @@ def authorize(config: Config, *, write_output: Callable[..., None] = print) -> N
         # an interrupted authorization leaves behind.
         with tempfile.TemporaryDirectory(dir=credentials_dir) as temp_dir:
             authorization = device.request_authorization(
-                session, client_id=CLIENT_ID, scopes=SCOPES, timeout=timeout
+                client, client_id=CLIENT_ID, scopes=SCOPES, timeout=timeout
             )
             write_output("Please visit the following URL on any device:\n")
             write_output(
@@ -74,7 +74,7 @@ def authorize(config: Config, *, write_output: Callable[..., None] = print) -> N
             write_output("Waiting for approval...")
 
             token = device.wait_for_token(
-                session, authorization, client_id=CLIENT_ID, timeout=timeout
+                client, authorization, client_id=CLIENT_ID, timeout=timeout
             )
             credentials_file = _exchange_access_token(
                 token.access_token, Path(temp_dir)

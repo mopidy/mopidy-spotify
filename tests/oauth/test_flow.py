@@ -3,10 +3,11 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
+import httpx
 import pytest
-import requests
 from mopidy.config import Config
 from pydantic import SecretStr
+from pytest_httpx import HTTPXMock
 
 from mopidy_spotify._ext import atomic, keyring
 from mopidy_spotify.oauth import pkce, state, store
@@ -48,54 +49,44 @@ def raise_invalid_authorization_response(result: str):
 
 @pytest.mark.parametrize(("configured", "expected"), [(7, 7), (0, 1)])
 def test_exchange_authorization_code_uses_configured_timeout(
+    httpx_mock: HTTPXMock,
     configured: int,
     expected: int,
 ):
-    response = requests.Response()
-    response.status_code = 200
-    response._content = b'{"refresh_token":"token-123"}'
+    httpx_mock.add_response(json={"refresh_token": "token-123"})
 
-    with mock.patch.object(
-        requests.Session,
-        "request",
-        return_value=response,
-    ) as request:
-        result = _exchange_authorization_code(
-            Config({"proxy": {}, "spotify": {"timeout": configured}}),
-            "code-123",
-            "verifier-123",
-        )
-
-    request.assert_called_once_with(
-        "POST",
-        "https://accounts.spotify.com/api/token",
-        data=pkce.exchange_code_request("code-123", "verifier-123").data,
-        json=None,
-        auth=None,
-        timeout=expected,
+    result = _exchange_authorization_code(
+        Config({"proxy": {}, "spotify": {"timeout": configured}}),
+        "code-123",
+        "verifier-123",
     )
+
+    request = httpx_mock.get_requests()[0]
+    assert request.method == "POST"
+    assert request.url == "https://accounts.spotify.com/api/token"
+    assert request.headers["Content-Type"] == "application/x-www-form-urlencoded"
+    assert request.content == (
+        b"client_id=f88ee52f92724d51b7579a1d1cdb3128&"
+        b"grant_type=authorization_code&code=code-123&"
+        b"redirect_uri=https%3A%2F%2Fmopidy.com%2Fauth%2Fspotify&"
+        b"code_verifier=verifier-123"
+    )
+    assert request.extensions["timeout"]["read"] == expected
     assert result == TokenExchangeResponse(refresh_token="token-123")  # noqa: S106
     assert "token-123" not in repr(result)
 
 
 def test_exchange_authorization_code_sanitizes_validation_error(
+    httpx_mock: HTTPXMock,
     caplog: pytest.LogCaptureFixture,
 ):
     refresh_token = "refresh-token-must-not-leak"  # noqa: S105
-    response = requests.Response()
-    response.status_code = 200
-    response._content = json.dumps(
-        {
-            "refresh_token": refresh_token,
-            "error_description": 1,
-        }
-    ).encode()
+    httpx_mock.add_response(
+        json={"refresh_token": refresh_token, "error_description": 1}
+    )
     caplog.set_level("DEBUG", logger="mopidy_spotify.oauth.flow")
 
-    with (
-        mock.patch.object(requests.Session, "request", return_value=response),
-        pytest.raises(ValueError, match="invalid token response") as exc_info,
-    ):
+    with pytest.raises(ValueError, match="invalid token response") as exc_info:
         _exchange_authorization_code(
             Config({"proxy": {}, "spotify": {"timeout": 10}}),
             "code-123",
@@ -108,51 +99,36 @@ def test_exchange_authorization_code_sanitizes_validation_error(
     assert "string_type" in caplog.text
 
 
-def test_exchange_authorization_code_reports_network_failure():
-    with (
-        mock.patch.object(
-            requests.Session,
-            "request",
-            side_effect=requests.ConnectionError("Spotify is unreachable"),
-        ),
-        pytest.raises(ValueError, match="Spotify is unreachable") as exc_info,
-    ):
+def test_exchange_authorization_code_reports_network_failure(httpx_mock: HTTPXMock):
+    httpx_mock.add_exception(httpx.ConnectError("Spotify is unreachable"))
+
+    with pytest.raises(ValueError, match="Spotify is unreachable") as exc_info:
         _exchange_authorization_code(
             Config({"proxy": {}, "spotify": {"timeout": 10}}),
             "code-123",
             "verifier-123",
         )
 
-    assert isinstance(exc_info.value.__cause__, requests.ConnectionError)
+    assert isinstance(exc_info.value.__cause__, httpx.ConnectError)
 
 
-def test_exchange_authorization_code_reports_invalid_json():
-    response = requests.Response()
-    response.status_code = 200
-    response._content = b"not-json"
+def test_exchange_authorization_code_reports_invalid_json(httpx_mock: HTTPXMock):
+    httpx_mock.add_response(text="not-json")
 
-    with (
-        mock.patch.object(requests.Session, "request", return_value=response),
-        pytest.raises(ValueError, match="invalid token response") as exc_info,
-    ):
+    with pytest.raises(ValueError, match="invalid token response") as exc_info:
         _exchange_authorization_code(
             Config({"proxy": {}, "spotify": {"timeout": 10}}),
             "code-123",
             "verifier-123",
         )
 
-    assert isinstance(exc_info.value.__cause__, requests.JSONDecodeError)
+    assert isinstance(exc_info.value.__cause__, json.JSONDecodeError)
 
 
-def test_exchange_authorization_code_requires_token_or_error():
-    response = requests.Response()
-    response.status_code = 200
-    response._content = b"{}"
+def test_exchange_authorization_code_requires_token_or_error(httpx_mock: HTTPXMock):
+    httpx_mock.add_response(json={})
 
-    with (
-        mock.patch.object(requests.Session, "request", return_value=response),
-        pytest.raises(ValueError, match="missing refresh_token"),
-    ):
+    with pytest.raises(ValueError, match=r"missing refresh_token"):
         _exchange_authorization_code(
             Config({"proxy": {}, "spotify": {"timeout": 10}}),
             "code-123",

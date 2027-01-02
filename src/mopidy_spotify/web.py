@@ -15,7 +15,7 @@ from enum import StrEnum, auto, unique
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, ClassVar
 
-import requests
+import httpx
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
 from mopidy_spotify import utils
@@ -112,7 +112,7 @@ class OAuthClient:
         self._backoff_factor = 0.5
 
         self._headers = {"Content-Type": "application/json"}
-        self._session = utils.get_requests_session(proxy_config)
+        self._client = utils.get_httpx_client(proxy_config)
         # TODO: Move _cache_mutex to the object it actually protects.
         self._cache_mutex = threading.Lock()  # Protects get() cache param.
         self._refresh_mutex = threading.Lock()  # Protects _headers and _expires.
@@ -248,9 +248,7 @@ class OAuthClient:
         *args: Any,
         **kwargs: Any,
     ) -> WebResponse | None:
-        prepared_request = self._session.prepare_request(
-            requests.Request(method, self._prepare_url(url, *args), **kwargs)
-        )
+        url = self._prepare_url(url, *args)
 
         try_until = time.time() + self._timeout
 
@@ -268,21 +266,21 @@ class OAuthClient:
                 time.sleep(backoff_time)
 
             try:
-                response = self._session.send(
-                    prepared_request, timeout=remaining_timeout
+                response = self._client.request(
+                    method, url, timeout=remaining_timeout, **kwargs
                 )
-            except requests.RequestException as e:
-                logger.debug(f"Fetching {prepared_request.url} failed: {e}")
+            except httpx.HTTPError as e:
+                logger.debug(f"Fetching {url} failed: {e}")
                 status_code = None
                 backoff_time = 0
                 result = None
             else:
                 status_code = response.status_code
                 backoff_time = self._parse_retry_after(response)
-                result = WebResponse.from_requests(prepared_request, response)
+                result = WebResponse.from_httpx(url, response)
 
             if status_code and 400 <= status_code < 600:  # noqa: PLR2004
-                logger.debug(f"Fetching {prepared_request.url} failed: {status_code}")
+                logger.debug(f"Fetching {url} failed: {status_code}")
 
             # Filter out cases where we should not retry.
             if status_code and status_code not in self._retry_statuses:
@@ -295,9 +293,7 @@ class OAuthClient:
 
             # Decide how long to sleep in the next iteration.
             backoff_time = backoff_time or (2**i * self._backoff_factor)
-            logger.error(
-                f"Retrying {prepared_request.url} in {backoff_time:.3f} seconds."
-            )
+            logger.error(f"Retrying {url} in {backoff_time:.3f} seconds.")
 
         if status_code == HTTPStatus.UNAUTHORIZED:
             logger.error(
@@ -343,7 +339,7 @@ class OAuthClient:
         encoded_query = urllib.parse.urlencode(sorted_unique_query)
         return urllib.parse.urlunsplit((scheme, netloc, path, encoded_query, ""))
 
-    def _parse_retry_after(self, response: requests.Response) -> float:
+    def _parse_retry_after(self, response: httpx.Response) -> float:
         """Parse Retry-After header from response if it is set."""
         value = response.headers.get("Retry-After")
 
@@ -386,16 +382,12 @@ class WebResponse(dict):
         _trace(f"New WebResponse {self}")
 
     @classmethod
-    def from_requests(
-        cls,
-        request: requests.PreparedRequest,
-        response: requests.Response,
-    ) -> WebResponse:
+    def from_httpx(cls, url: str, response: httpx.Response) -> WebResponse:
         expires = cls._parse_cache_control(response)
         etag = cls._parse_etag(response)
         json = cls._decode(response)
         return cls(
-            request.url,
+            url,
             json,
             expires=expires,
             etag=etag,
@@ -417,7 +409,7 @@ class WebResponse(dict):
         )
 
     @staticmethod
-    def _decode(response: requests.Response) -> Any:
+    def _decode(response: httpx.Response) -> Any:
         # Deal with 204 and other responses with empty body.
         if not response.content:
             return None
@@ -429,7 +421,7 @@ class WebResponse(dict):
             return None
 
     @staticmethod
-    def _parse_cache_control(response: requests.Response) -> float:
+    def _parse_cache_control(response: httpx.Response) -> float:
         """Parse Cache-Control header from response if it is set."""
         value = response.headers.get("Cache-Control", "no-store").lower()
 
@@ -441,7 +433,7 @@ class WebResponse(dict):
         return time.time() + seconds
 
     @staticmethod
-    def _parse_etag(response: requests.Response) -> str | None:
+    def _parse_etag(response: httpx.Response) -> str | None:
         """Parse ETag header from response if it is set."""
         value = response.headers.get("ETag")
 

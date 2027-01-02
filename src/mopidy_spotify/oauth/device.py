@@ -13,7 +13,7 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-import requests
+import httpx
 from pydantic import BaseModel, ConfigDict, SecretStr, TypeAdapter, ValidationError
 
 from mopidy_spotify.oauth.tokens import OAuthErrorResponse, OAuthTokenResponse
@@ -48,7 +48,7 @@ class DeviceAuthorization(BaseModel):
 
 
 def request_authorization(
-    session: requests.Session,
+    client: httpx.Client,
     *,
     client_id: str,
     scopes: Iterable[str],
@@ -60,14 +60,14 @@ def request_authorization(
         DeviceAuthError: If Spotify does not issue a code.
     """
     try:
-        response = session.post(
+        response = client.post(
             AUTHORIZATION_URL,
             data={"client_id": client_id, "scope": " ".join(scopes)},
             timeout=timeout,
         )
         response.raise_for_status()
         return DeviceAuthorization.model_validate_json(response.content)
-    except requests.RequestException as exc:
+    except httpx.HTTPError as exc:
         msg = f"could not get a device code: {exc}"
         raise DeviceAuthError(msg) from exc
     except ValidationError:
@@ -77,7 +77,7 @@ def request_authorization(
 
 
 def wait_for_token(
-    session: requests.Session,
+    client: httpx.Client,
     authorization: DeviceAuthorization,
     *,
     client_id: str,
@@ -94,7 +94,7 @@ def wait_for_token(
     while time.monotonic() < deadline:
         time.sleep(interval)
         try:
-            response = session.post(
+            response = client.post(
                 TOKEN_URL,
                 data={
                     "client_id": client_id,
@@ -104,7 +104,7 @@ def wait_for_token(
                 timeout=timeout,
             )
             result = _TOKEN_RESPONSE_ADAPTER.validate_json(response.content)
-        except (requests.RequestException, ValidationError):
+        except (httpx.HTTPError, ValidationError):
             # The user may still approve, so one failed poll is not final.
             continue
 

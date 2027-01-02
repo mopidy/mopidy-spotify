@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, Protocol, assert_never
 
-import requests
+import httpx
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
 from mopidy_spotify import utils
@@ -125,18 +125,16 @@ class AuthorizationWriter(Protocol):
 def _exchange_authorization_code(
     config: Config, code: str, verifier: str
 ) -> TokenExchangeResponse:
-    session = utils.get_requests_session(config.get("proxy", {}))
+    client = utils.get_httpx_client(config.get("proxy", {}))
     request = pkce.exchange_code_request(code, verifier)
     timeout = max(config.get("spotify", {}).get("timeout", 10), 1)
 
     try:
-        payload = session.post(
-            request.url, data=request.data, auth=request.auth, timeout=timeout
-        ).json()
+        payload = client.post(request.url, data=request.data, timeout=timeout).json()
     except ValueError as exc:
         msg = "invalid token response."
         raise ValueError(msg) from exc
-    except (OSError, requests.RequestException) as exc:
+    except httpx.HTTPError as exc:
         msg = str(exc) or exc.__class__.__name__
         raise ValueError(msg) from exc
 

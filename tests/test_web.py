@@ -6,12 +6,11 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import httpx
 import pytest
-import requests
-import responses
 from mopidy.types import Uri
 from pydantic import SecretStr
-from responses import matchers
+from pytest_httpx import HTTPXMock
 
 import mopidy_spotify
 from mopidy_spotify import web
@@ -135,14 +134,14 @@ def test_still_valid_refresh_token(oauth_client: web.OAuthClient, mock_time: moc
         assert not oauth_client._should_refresh_token()
 
 
-@responses.activate
 def test_token_returns_refreshed_access_token(
+    httpx_mock: HTTPXMock,
     web_oauth_mock: dict[str, Any],
     oauth_client: web.OAuthClient,
 ):
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json=web_oauth_mock,
     )
 
@@ -150,16 +149,16 @@ def test_token_returns_refreshed_access_token(
     assert isinstance(oauth_client._access_token, SecretStr)
 
 
-@responses.activate
 def test_token_returns_none_when_refresh_fails(
+    httpx_mock: HTTPXMock,
     oauth_client: web.OAuthClient,
     caplog: pytest.LogCaptureFixture,
 ):
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json={"error": "invalid_client", "error_description": "Client not known"},
-        status=401,
+        status_code=401,
     )
 
     assert oauth_client.token() is None
@@ -295,16 +294,17 @@ def test_parse_token_refresh_response_sanitizes_validation_error(
 
 
 def test_user_agent(oauth_client: web.OAuthClient):
-    assert oauth_client._session.headers["user-agent"].startswith(
+    assert oauth_client._client.headers["user-agent"].startswith(
         f"mopidy-spotify/{mopidy_spotify.__version__}"
     )
 
 
-@responses.activate
-def test_generic_oauth_client_exchanges_token_from_injected_source():
-    responses.add(
-        responses.POST,
-        "https://example.com/token",
+def test_generic_oauth_client_exchanges_token_from_injected_source(
+    httpx_mock: HTTPXMock,
+):
+    httpx_mock.add_response(
+        method="POST",
+        url="https://example.com/token",
         json={"access_token": "other-provider-token", "token_type": "Bearer"},
     )
 
@@ -323,8 +323,8 @@ def test_generic_oauth_client_exchanges_token_from_injected_source():
     source.refresh.assert_called_once()
 
 
-@responses.activate
 def test_spotify_oauth_client_requires_refresh_provider_without_credentials(
+    httpx_mock: HTTPXMock,
     caplog: pytest.LogCaptureFixture,
 ):
     client = _spotify_client(
@@ -334,12 +334,12 @@ def test_spotify_oauth_client_requires_refresh_provider_without_credentials(
     )
 
     assert client.token() is None
-    assert not responses.calls
+    assert not httpx_mock.get_requests()
     assert "No refresh provider available" in caplog.text
 
 
-@responses.activate
 def test_spotify_oauth_client_supports_bridge_without_auth_state_file(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
 ):
     client = _spotify_client(
@@ -347,9 +347,9 @@ def test_spotify_oauth_client_supports_bridge_without_auth_state_file(
         client_secret=config["spotify"]["client_secret"],
         proxy_config=None,
     )
-    responses.add(
-        responses.POST,
-        web.BRIDGE_REFRESH_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=web.BRIDGE_REFRESH_URL,
         json={
             "access_token": "access-token-1",
             "token_type": "Bearer",
@@ -360,9 +360,8 @@ def test_spotify_oauth_client_supports_bridge_without_auth_state_file(
     assert client.token() == "access-token-1"
 
 
-@responses.activate
 def test_spotify_oauth_client_uses_pkce_refresh_request_when_present(
-    config: dict[str, Any], tmp_path: Path
+    httpx_mock: HTTPXMock, config: dict[str, Any], tmp_path: Path
 ):
     refresh_token_path = tmp_path / "auth.json"
     refresh_token_path.write_text(
@@ -386,17 +385,17 @@ def test_spotify_oauth_client_uses_pkce_refresh_request_when_present(
         auth_state_path=refresh_token_path,
         proxy_config=None,
     )
-    responses.add(
-        responses.POST,
-        web.SPOTIFY_REFRESH_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=web.SPOTIFY_REFRESH_URL,
         json={"access_token": "access-token", "token_type": "Bearer"},
     )
 
     assert client.token() == "access-token"
-    request = responses.calls[0].request
+    request = httpx_mock.get_requests()[0]
     assert request.url == web.SPOTIFY_REFRESH_URL
     assert "Authorization" not in request.headers
-    assert urllib.parse.parse_qs(request.body) == {
+    assert urllib.parse.parse_qs(request.content.decode()) == {
         "client_id": [pkce.CLIENT_ID],
         "grant_type": ["refresh_token"],
         "refresh_token": ["refresh-token-123"],
@@ -407,8 +406,8 @@ def test_spotify_oauth_client_uses_pkce_refresh_request_when_present(
     ("mode", "authorization_state"),
     [("bridge", "configured"), ("pkce", "cleared")],
 )
-@responses.activate
 def test_spotify_oauth_client_uses_bridge_for_non_authorized_state(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
     mode: str,
@@ -426,16 +425,18 @@ def test_spotify_oauth_client_uses_bridge_for_non_authorized_state(
         auth_state_path=refresh_token_path,
         proxy_config=None,
     )
-    responses.add(
-        responses.POST,
-        web.BRIDGE_REFRESH_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=web.BRIDGE_REFRESH_URL,
         json={"access_token": "access-token", "token_type": "Bearer"},
     )
 
     assert client.token() == "access-token"
-    request = responses.calls[0].request
+    request = httpx_mock.get_requests()[0]
     assert request.url == web.BRIDGE_REFRESH_URL
-    assert urllib.parse.parse_qs(request.body) == {"grant_type": ["client_credentials"]}
+    assert urllib.parse.parse_qs(request.content.decode()) == {
+        "grant_type": ["client_credentials"]
+    }
     credentials = (
         f"{config['spotify']['client_id']}:{config['spotify']['client_secret']}"
     )
@@ -443,8 +444,8 @@ def test_spotify_oauth_client_uses_bridge_for_non_authorized_state(
     assert request.headers["Authorization"] == f"Basic {expected}"
 
 
-@responses.activate
 def test_spotify_oauth_client_falls_back_to_auth_proxy_after_auth_json_removed(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
     mock_time: mock.Mock,
@@ -459,21 +460,21 @@ def test_spotify_oauth_client_falls_back_to_auth_proxy_after_auth_json_removed(
         proxy_config=None,
     )
     refresh_token_path.unlink()
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json={
             "access_token": "access-token-2",
             "token_type": "Bearer",
             "expires_in": 3600,
         },
-        match=[
-            matchers.urlencoded_params_matcher({"grant_type": "client_credentials"})
-        ],
+        match_content=urllib.parse.urlencode(
+            {"grant_type": "client_credentials"}
+        ).encode(),
     )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
     mock_time.return_value = 1000
@@ -481,12 +482,12 @@ def test_spotify_oauth_client_falls_back_to_auth_proxy_after_auth_json_removed(
     result = client.get("tracks/abc")
 
     assert result["uri"] == "spotify:track:abc"
-    assert len(responses.calls) == 2
-    assert responses.calls[0].request.url == "https://auth.mopidy.com/spotify/token"
+    assert len(httpx_mock.get_requests()) == 2
+    assert httpx_mock.get_requests()[0].url == "https://auth.mopidy.com/spotify/token"
 
 
-@responses.activate
 def test_get_does_not_store_refresh_token_for_bridge_auth_state(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
     mock_time: mock.Mock,
@@ -503,22 +504,22 @@ def test_get_does_not_store_refresh_token_for_bridge_auth_state(
         auth_state_path=refresh_token_path,
         proxy_config=None,
     )
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json={
             "access_token": "access-token-2",
             "refresh_token": "refresh-token-should-be-ignored",
             "token_type": "Bearer",
             "expires_in": 3600,
         },
-        match=[
-            matchers.urlencoded_params_matcher({"grant_type": "client_credentials"})
-        ],
+        match_content=urllib.parse.urlencode(
+            {"grant_type": "client_credentials"}
+        ).encode(),
     )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
     mock_time.return_value = 1000
@@ -563,14 +564,15 @@ def test_parse_retry_after(
     assert result == expected
 
 
-@responses.activate
 def test_request_exception(
-    oauth_client: web.OAuthClient, caplog: pytest.LogCaptureFixture
+    httpx_mock: HTTPXMock,
+    oauth_client: web.OAuthClient,
+    caplog: pytest.LogCaptureFixture,
 ):
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
-        body=requests.RequestException("foo"),
+    httpx_mock.add_exception(
+        httpx.ConnectError("foo"),
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
     )
     oauth_client._number_of_retries = 1
 
@@ -580,32 +582,32 @@ def test_request_exception(
     assert "Fetching https://auth.mopidy.com/spotify/token failed: foo" in caplog.text
 
 
-@responses.activate
 def test_get_uses_new_access_token(
+    httpx_mock: HTTPXMock,
     web_oauth_mock: dict[str, Any],
     web_track_mock: dict[str, Any],
     mock_time: mock.Mock,
     oauth_client: web.OAuthClient,
 ):
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json=web_oauth_mock,
     )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
     mock_time.return_value = 1000
 
     result = oauth_client.get("tracks/abc")
 
-    assert len(responses.calls) == 2
-    assert responses.calls[0].request.url == "https://auth.mopidy.com/spotify/token"
-    assert responses.calls[1].request.url == "https://api.spotify.com/v1/tracks/abc"
+    assert len(httpx_mock.get_requests()) == 2
+    assert httpx_mock.get_requests()[0].url == "https://auth.mopidy.com/spotify/token"
+    assert httpx_mock.get_requests()[1].url == "https://api.spotify.com/v1/tracks/abc"
     assert (
-        responses.calls[1].request.headers["Authorization"] == "Bearer NgCXRK...MzYjw"
+        httpx_mock.get_requests()[1].headers["Authorization"] == "Bearer NgCXRK...MzYjw"
     )
 
     assert oauth_client._headers["Authorization"] == "Bearer NgCXRK...MzYjw"
@@ -614,21 +616,15 @@ def test_get_uses_new_access_token(
     assert result["uri"] == "spotify:track:abc"
 
 
-@responses.activate
 def test_get_uses_existing_access_token(
-    web_oauth_mock: dict[str, Any],
+    httpx_mock: HTTPXMock,
     web_track_mock: dict[str, Any],
     mock_time: mock.Mock,
     oauth_client: web.OAuthClient,
 ):
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
-        json=web_oauth_mock,
-    )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
     mock_time.return_value = -1000
@@ -637,52 +633,52 @@ def test_get_uses_existing_access_token(
 
     result = oauth_client.get("tracks/abc")
 
-    assert len(responses.calls) == 1
-    assert responses.calls[0].request.url == "https://api.spotify.com/v1/tracks/abc"
-    assert responses.calls[0].request.headers["Authorization"] == "Bearer 01234...abcde"
+    assert len(httpx_mock.get_requests()) == 1
+    assert httpx_mock.get_requests()[0].url == "https://api.spotify.com/v1/tracks/abc"
+    assert (
+        httpx_mock.get_requests()[0].headers["Authorization"] == "Bearer 01234...abcde"
+    )
 
     assert oauth_client._headers["Authorization"] == "Bearer 01234...abcde"
     assert result["uri"] == "spotify:track:abc"
 
 
-@responses.activate
 def test_get_uses_stored_refresh_token(
+    httpx_mock: HTTPXMock,
     web_track_mock: dict[str, Any],
     mock_time: mock.Mock,
     refresh_token_oauth_client: tuple[web.OAuthClient, Path],
 ):
     oauth_client, refresh_token_path = refresh_token_oauth_client
-    responses.add(
-        responses.POST,
-        "https://accounts.spotify.com/api/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://accounts.spotify.com/api/token",
         json={
             "access_token": "access-token-2",
             "refresh_token": "refresh-token-2",
             "token_type": "Bearer",
             "expires_in": 3600,
         },
-        match=[
-            matchers.urlencoded_params_matcher(
-                {
-                    "client_id": pkce.CLIENT_ID,
-                    "grant_type": "refresh_token",
-                    "refresh_token": "refresh-token-1",
-                }
-            )
-        ],
+        match_content=urllib.parse.urlencode(
+            {
+                "client_id": pkce.CLIENT_ID,
+                "grant_type": "refresh_token",
+                "refresh_token": "refresh-token-1",
+            }
+        ).encode(),
     )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
     mock_time.return_value = 1000
 
     result = oauth_client.get("tracks/abc")
 
-    assert len(responses.calls) == 2
+    assert len(httpx_mock.get_requests()) == 2
     assert (
-        responses.calls[1].request.headers["Authorization"] == "Bearer access-token-2"
+        httpx_mock.get_requests()[1].headers["Authorization"] == "Bearer access-token-2"
     )
     assert json.loads(refresh_token_path.read_text()) == {
         "version": 1,
@@ -696,8 +692,8 @@ def test_get_uses_stored_refresh_token(
     assert result["uri"] == "spotify:track:abc"
 
 
-@responses.activate
 def test_get_rotates_keyring_refresh_token(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
 ):
@@ -718,9 +714,9 @@ def test_get_rotates_keyring_refresh_token(
             }
         )
     )
-    responses.add(
-        responses.POST,
-        web.SPOTIFY_REFRESH_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=web.SPOTIFY_REFRESH_URL,
         json={
             "access_token": "access-token",
             "refresh_token": "refresh-token-2",
@@ -743,15 +739,15 @@ def test_get_rotates_keyring_refresh_token(
     assert keyring.values == {username: "refresh-token-2"}
 
 
-@responses.activate
 def test_pkce_refresh_rejects_wrong_token_type(
+    httpx_mock: HTTPXMock,
     refresh_token_oauth_client: tuple[web.SpotifyOAuthClient, Path],
 ):
     client, refresh_token_path = refresh_token_oauth_client
     original = refresh_token_path.read_text(encoding="utf-8")
-    responses.add(
-        responses.POST,
-        web.SPOTIFY_REFRESH_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=web.SPOTIFY_REFRESH_URL,
         json={
             "access_token": "access-token-2",
             "token_type": "MAC",
@@ -764,21 +760,21 @@ def test_pkce_refresh_rejects_wrong_token_type(
     assert refresh_token_path.read_text(encoding="utf-8") == original
 
 
-@responses.activate
 def test_pkce_refresh_rejects_token_body_with_error_status(
+    httpx_mock: HTTPXMock,
     refresh_token_oauth_client: tuple[web.SpotifyOAuthClient, Path],
 ):
     client, refresh_token_path = refresh_token_oauth_client
     original = refresh_token_path.read_text(encoding="utf-8")
-    responses.add(
-        responses.POST,
-        web.SPOTIFY_REFRESH_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=web.SPOTIFY_REFRESH_URL,
         json={
             "access_token": "access-token-from-error",
             "refresh_token": "refresh-token-from-error",
             "token_type": "Bearer",
         },
-        status=400,
+        status_code=400,
     )
 
     assert client.token() is None
@@ -786,16 +782,16 @@ def test_pkce_refresh_rejects_token_body_with_error_status(
     assert refresh_token_path.read_text(encoding="utf-8") == original
 
 
-@responses.activate
 def test_pkce_refresh_preserves_zero_expiry(
+    httpx_mock: HTTPXMock,
     mock_time: mock.Mock,
     refresh_token_oauth_client: tuple[web.SpotifyOAuthClient, Path],
 ):
     client, _ = refresh_token_oauth_client
     mock_time.return_value = 1000
-    responses.add(
-        responses.POST,
-        web.SPOTIFY_REFRESH_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=web.SPOTIFY_REFRESH_URL,
         json={
             "access_token": "access-token-2",
             "token_type": "Bearer",
@@ -809,34 +805,30 @@ def test_pkce_refresh_preserves_zero_expiry(
         assert client._should_refresh_token()
 
 
-@responses.activate
 def test_pkce_refresh_success_does_not_overwrite_newer_authorization(
+    httpx_mock: HTTPXMock,
     refresh_token_oauth_client: tuple[web.SpotifyOAuthClient, Path],
 ):
     client, refresh_token_path = refresh_token_oauth_client
     store = auth_store.Store(refresh_token_path)
     replacement = state.PkceAuthorized(refresh_token=SecretStr("refresh-token-new"))
 
-    def authorize_during_refresh(_: requests.PreparedRequest):
+    def authorize_during_refresh(_: httpx.Request):
         store.persist_pkce_authorization(replacement.refresh_token)
-        return (
+        return httpx.Response(
             200,
-            {},
-            json.dumps(
-                {
-                    "access_token": "access-token-old",
-                    "refresh_token": "refresh-token-rotated",
-                    "token_type": "Bearer",
-                    "expires_in": 3600,
-                }
-            ),
+            json={
+                "access_token": "access-token-old",
+                "refresh_token": "refresh-token-rotated",
+                "token_type": "Bearer",
+                "expires_in": 3600,
+            },
         )
 
-    responses.add_callback(
-        responses.POST,
-        web.SPOTIFY_REFRESH_URL,
+    httpx_mock.add_callback(
+        method="POST",
+        url=web.SPOTIFY_REFRESH_URL,
         callback=authorize_during_refresh,
-        content_type="application/json",
     )
 
     assert client.token() is None
@@ -846,32 +838,28 @@ def test_pkce_refresh_success_does_not_overwrite_newer_authorization(
     assert snapshot.state == replacement
 
 
-@responses.activate
 def test_pkce_refresh_error_does_not_overwrite_newer_authorization(
+    httpx_mock: HTTPXMock,
     refresh_token_oauth_client: tuple[web.SpotifyOAuthClient, Path],
 ):
     client, refresh_token_path = refresh_token_oauth_client
     store = auth_store.Store(refresh_token_path)
     replacement = state.PkceAuthorized(refresh_token=SecretStr("refresh-token-new"))
 
-    def authorize_during_refresh(_: requests.PreparedRequest):
+    def authorize_during_refresh(_: httpx.Request):
         store.persist_pkce_authorization(replacement.refresh_token)
-        return (
+        return httpx.Response(
             400,
-            {},
-            json.dumps(
-                {
-                    "error": "invalid_grant",
-                    "error_description": "Old refresh token expired",
-                }
-            ),
+            json={
+                "error": "invalid_grant",
+                "error_description": "Old refresh token expired",
+            },
         )
 
-    responses.add_callback(
-        responses.POST,
-        web.SPOTIFY_REFRESH_URL,
+    httpx_mock.add_callback(
+        method="POST",
+        url=web.SPOTIFY_REFRESH_URL,
         callback=authorize_during_refresh,
-        content_type="application/json",
     )
 
     assert client.token() is None
@@ -880,14 +868,14 @@ def test_pkce_refresh_error_does_not_overwrite_newer_authorization(
     assert snapshot.state == replacement
 
 
-@responses.activate
 def test_pkce_refresh_does_not_cache_token_when_persistence_fails(
+    httpx_mock: HTTPXMock,
     refresh_token_oauth_client: tuple[web.SpotifyOAuthClient, Path],
 ):
     client, _ = refresh_token_oauth_client
-    responses.add(
-        responses.POST,
-        web.SPOTIFY_REFRESH_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=web.SPOTIFY_REFRESH_URL,
         json={
             "access_token": "access-token-2",
             "refresh_token": "refresh-token-2",
@@ -906,21 +894,21 @@ def test_pkce_refresh_does_not_cache_token_when_persistence_fails(
     assert "Authorization" not in client._headers
 
 
-@responses.activate
 def test_get_clears_expired_refresh_token_and_fails_fast(
+    httpx_mock: HTTPXMock,
     mock_time: mock.Mock,
     refresh_token_oauth_client: tuple[web.OAuthClient, Path],
     caplog: pytest.LogCaptureFixture,
 ):
     oauth_client, refresh_token_path = refresh_token_oauth_client
-    responses.add(
-        responses.POST,
-        "https://accounts.spotify.com/api/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://accounts.spotify.com/api/token",
         json={
             "error": "invalid_grant",
             "error_description": "Refresh token expired",
         },
-        status=400,
+        status_code=400,
     )
     mock_time.return_value = 1000
 
@@ -929,7 +917,7 @@ def test_get_clears_expired_refresh_token_and_fails_fast(
 
     assert first_result == {}
     assert second_result == {}
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert json.loads(refresh_token_path.read_text()) == {
         "version": 1,
         "mode": "pkce",
@@ -940,8 +928,8 @@ def test_get_clears_expired_refresh_token_and_fails_fast(
     assert "Run `mopidy spotify auth web` to reauthorize" in caplog.text
 
 
-@responses.activate
 def test_get_keeps_refresh_token_on_transient_refresh_failure(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
     mock_time: mock.Mock,
@@ -968,17 +956,17 @@ def test_get_keeps_refresh_token_on_transient_refresh_failure(
         auth_state_path=refresh_token_path,
     )
     oauth_client._number_of_retries = 1
-    responses.add(
-        responses.POST,
-        "https://accounts.spotify.com/api/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://accounts.spotify.com/api/token",
         json={"error": "temporarily_unavailable"},
-        status=500,
+        status_code=500,
     )
-    responses.add(
-        responses.POST,
-        "https://accounts.spotify.com/api/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://accounts.spotify.com/api/token",
         json={"error": "temporarily_unavailable"},
-        status=500,
+        status_code=500,
     )
     mock_time.return_value = 1000
 
@@ -987,11 +975,12 @@ def test_get_keeps_refresh_token_on_transient_refresh_failure(
 
     assert first_result == {}
     assert second_result == {}
-    assert len(responses.calls) == 2
+    assert len(httpx_mock.get_requests()) == 2
     assert refresh_token_path.exists()
 
 
 def test_get_fails_fast_when_auth_json_is_permanent_error(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
@@ -1019,26 +1008,26 @@ def test_get_fails_fast_when_auth_json_is_permanent_error(
     result = client.get("tracks/abc")
 
     assert result == {}
-    assert len(responses.calls) == 0
+    assert len(httpx_mock.get_requests()) == 0
     assert "OAuth token refresh failed" in caplog.text
     assert "Refresh token expired" in caplog.text
 
 
-@responses.activate
 def test_get_recovers_after_reauthorizing_with_new_auth_json(
+    httpx_mock: HTTPXMock,
     web_track_mock: dict[str, Any],
     mock_time: mock.Mock,
     refresh_token_oauth_client: tuple[web.OAuthClient, Path],
 ):
     oauth_client, refresh_token_path = refresh_token_oauth_client
-    responses.add(
-        responses.POST,
-        "https://accounts.spotify.com/api/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://accounts.spotify.com/api/token",
         json={
             "error": "invalid_grant",
             "error_description": "Refresh token expired",
         },
-        status=400,
+        status_code=400,
     )
     mock_time.return_value = 1000
 
@@ -1058,28 +1047,26 @@ def test_get_recovers_after_reauthorizing_with_new_auth_json(
         ),
         encoding="utf-8",
     )
-    responses.add(
-        responses.POST,
-        "https://accounts.spotify.com/api/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://accounts.spotify.com/api/token",
         json={
             "access_token": "access-token-2",
             "refresh_token": "refresh-token-3",
             "token_type": "Bearer",
             "expires_in": 3600,
         },
-        match=[
-            matchers.urlencoded_params_matcher(
-                {
-                    "client_id": pkce.CLIENT_ID,
-                    "grant_type": "refresh_token",
-                    "refresh_token": "refresh-token-2",
-                }
-            )
-        ],
+        match_content=urllib.parse.urlencode(
+            {
+                "client_id": pkce.CLIENT_ID,
+                "grant_type": "refresh_token",
+                "refresh_token": "refresh-token-2",
+            }
+        ).encode(),
     )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
 
@@ -1087,7 +1074,7 @@ def test_get_recovers_after_reauthorizing_with_new_auth_json(
 
     assert first_result == {}
     assert second_result["uri"] == "spotify:track:abc"
-    assert len(responses.calls) == 3
+    assert len(httpx_mock.get_requests()) == 3
     assert json.loads(refresh_token_path.read_text()) == {
         "version": 1,
         "mode": "pkce",
@@ -1110,6 +1097,7 @@ def test_get_recovers_after_reauthorizing_with_new_auth_json(
     ],
 )
 def test_get_fails_fast_when_auth_json_is_invalid(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
@@ -1127,7 +1115,7 @@ def test_get_fails_fast_when_auth_json_is_invalid(
     result = client.get("tracks/abc")
 
     assert result == {}
-    assert len(responses.calls) == 0
+    assert len(httpx_mock.get_requests()) == 0
     assert (
         "OAuth token refresh failed: Invalid Spotify authorization state" in caplog.text
     )
@@ -1152,8 +1140,8 @@ def test_get_fails_cleanly_when_auth_json_is_not_utf8(
     assert "Could not load Spotify authorization state" in caplog.text
 
 
-@responses.activate
 def test_get_uses_stored_refresh_token_without_legacy_client_id(
+    httpx_mock: HTTPXMock,
     web_track_mock: dict[str, Any],
     mock_time: mock.Mock,
     tmp_path: Path,
@@ -1179,27 +1167,25 @@ def test_get_uses_stored_refresh_token_without_legacy_client_id(
         proxy_config=None,
         auth_state_path=refresh_token_path,
     )
-    responses.add(
-        responses.POST,
-        "https://accounts.spotify.com/api/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://accounts.spotify.com/api/token",
         json={
             "access_token": "access-token-2",
             "token_type": "Bearer",
             "expires_in": 3600,
         },
-        match=[
-            matchers.urlencoded_params_matcher(
-                {
-                    "client_id": pkce.CLIENT_ID,
-                    "grant_type": "refresh_token",
-                    "refresh_token": "refresh-token-1",
-                }
-            )
-        ],
+        match_content=urllib.parse.urlencode(
+            {
+                "client_id": pkce.CLIENT_ID,
+                "grant_type": "refresh_token",
+                "refresh_token": "refresh-token-1",
+            }
+        ).encode(),
     )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
     mock_time.return_value = 1000
@@ -1209,17 +1195,16 @@ def test_get_uses_stored_refresh_token_without_legacy_client_id(
     assert result["uri"] == "spotify:track:abc"
 
 
-@responses.activate
-def test_bad_client_credentials(oauth_client: web.OAuthClient):
+def test_bad_client_credentials(httpx_mock: HTTPXMock, oauth_client: web.OAuthClient):
     bad_response = {
         "error": "invalid_client",
         "error_description": "Client not known.",
     }
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json=bad_response,
-        status=401,
+        status_code=401,
     )
 
     result = oauth_client.get("tracks/abc")
@@ -1227,11 +1212,14 @@ def test_bad_client_credentials(oauth_client: web.OAuthClient):
     assert result == {}
 
 
-@responses.activate
 def test_auth_returns_invalid_json(
-    oauth_client: web.OAuthClient, caplog: pytest.LogCaptureFixture
+    httpx_mock: HTTPXMock,
+    oauth_client: web.OAuthClient,
+    caplog: pytest.LogCaptureFixture,
 ):
-    responses.add(responses.POST, "https://auth.mopidy.com/spotify/token", body="scope")
+    httpx_mock.add_response(
+        method="POST", url="https://auth.mopidy.com/spotify/token", text="scope"
+    )
 
     result = oauth_client.get("tracks/abc")
 
@@ -1239,13 +1227,15 @@ def test_auth_returns_invalid_json(
     assert "JSON decoding https://auth.mopidy.com/spotify/token failed" in caplog.text
 
 
-@responses.activate
 def test_spotify_returns_invalid_json(
+    httpx_mock: HTTPXMock,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
     caplog: pytest.LogCaptureFixture,
 ):
-    responses.add(responses.GET, "https://api.spotify.com/v1/tracks/abc", body="abc")
+    httpx_mock.add_response(
+        method="GET", url="https://api.spotify.com/v1/tracks/abc", text="abc"
+    )
 
     result = oauth_client.get("tracks/abc")
 
@@ -1253,13 +1243,16 @@ def test_spotify_returns_invalid_json(
     assert "JSON decoding https://api.spotify.com/v1/tracks/abc failed" in caplog.text
 
 
-@responses.activate
-def test_auth_offline(oauth_client: web.OAuthClient, caplog: pytest.LogCaptureFixture):
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+def test_auth_offline(
+    httpx_mock: HTTPXMock,
+    oauth_client: web.OAuthClient,
+    caplog: pytest.LogCaptureFixture,
+):
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json={"error": "not found"},
-        status=404,
+        status_code=404,
     )
 
     result = oauth_client.get("tracks/abc")
@@ -1268,22 +1261,22 @@ def test_auth_offline(oauth_client: web.OAuthClient, caplog: pytest.LogCaptureFi
     assert "Fetching https://auth.mopidy.com/spotify/token failed" in caplog.text
 
 
-@responses.activate
 def test_spotify_offline(
+    httpx_mock: HTTPXMock,
     web_oauth_mock: dict[str, Any],
     oauth_client: web.OAuthClient,
     caplog: pytest.LogCaptureFixture,
 ):
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json=web_oauth_mock,
     )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json={"error": "not found"},
-        status=404,
+        status_code=404,
     )
 
     result = oauth_client.get("tracks/abc")
@@ -1292,17 +1285,17 @@ def test_spotify_offline(
     assert "Fetching https://api.spotify.com/v1/tracks/abc failed" in caplog.text
 
 
-@responses.activate
 def test_auth_missing_access_token(
+    httpx_mock: HTTPXMock,
     web_oauth_mock: dict[str, Any],
     oauth_client: web.OAuthClient,
     caplog: pytest.LogCaptureFixture,
 ):
     no_access_token = web_oauth_mock
     del no_access_token["access_token"]
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json=no_access_token,
     )
 
@@ -1310,23 +1303,23 @@ def test_auth_missing_access_token(
 
     result = oauth_client.get("tracks/abc")
 
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert oauth_client._headers["Authorization"] == "Bearer 01234...abcde"
     assert result == {}
     assert "OAuth token refresh failed: missing access_token" in caplog.text
 
 
-@responses.activate
 def test_auth_wrong_token_type(
+    httpx_mock: HTTPXMock,
     web_oauth_mock: dict[str, Any],
     oauth_client: web.OAuthClient,
     caplog: pytest.LogCaptureFixture,
 ):
     wrong_token_type = web_oauth_mock
     wrong_token_type["token_type"] = "something"  # noqa: S105
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json=wrong_token_type,
     )
 
@@ -1334,7 +1327,7 @@ def test_auth_wrong_token_type(
 
     result = oauth_client.get("tracks/abc")
 
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert oauth_client._headers["Authorization"] == "Bearer 01234...abcde"
     assert result == {}
     assert "OAuth token refresh failed: wrong token_type" in caplog.text
@@ -1494,19 +1487,19 @@ def test_normalise_query_string(
     assert result == expected
 
 
-@responses.activate
 def test_web_response(
+    httpx_mock: HTTPXMock,
     web_track_mock: dict[str, Any],
     mock_time: mock.Mock,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
 ):
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
-        adding_headers={"Cache-Control": "max-age=2001", "ETag": '"12345"'},
-        status=301,
+        headers={"Cache-Control": "max-age=2001", "ETag": '"12345"'},
+        status_code=301,
     )
     mock_time.return_value = 53
 
@@ -1522,32 +1515,33 @@ def test_web_response(
     assert result["uri"] == "spotify:track:abc"
 
 
-@responses.activate
 def test_cache_miss(
+    httpx_mock: HTTPXMock,
     web_track_mock: dict[str, Any],
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
 ):
     cache = {}
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
 
     result = oauth_client.get("https://api.spotify.com/v1/tracks/abc", cache)
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert result["uri"] == "spotify:track:abc"
     assert oauth_client._should_cache_response(result)
     assert cache["https://api.spotify.com/v1/tracks/abc"] == result
 
 
-@responses.activate
 def test_cache_response_still_valid(
+    httpx_mock: HTTPXMock,
     web_response_mock: web.WebResponse,
     mock_time: mock.Mock,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
+    *,
     caplog: pytest.LogCaptureFixture,
 ):
     cache = {"https://api.spotify.com/v1/tracks/abc": web_response_mock}
@@ -1557,21 +1551,21 @@ def test_cache_response_still_valid(
     assert "Cached data fresh for" in caplog.text
 
     result = oauth_client.get("https://api.spotify.com/v1/tracks/abc", cache)
-    assert len(responses.calls) == 0
+    assert len(httpx_mock.get_requests()) == 0
     assert result["uri"] == "spotify:track:abc"
 
 
-@responses.activate
 def test_cache_response_expired(
+    httpx_mock: HTTPXMock,
     web_response_mock: web.WebResponse,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
     caplog: pytest.LogCaptureFixture,
 ):
     cache = {"https://api.spotify.com/v1/tracks/abc": web_response_mock}
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json={"uri": "new"},
     )
 
@@ -1579,7 +1573,7 @@ def test_cache_response_expired(
     assert "Cached data expired for" in caplog.text
 
     result = oauth_client.get("https://api.spotify.com/v1/tracks/abc", cache)
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert result["uri"] == "new"
 
 
@@ -1595,20 +1589,16 @@ def test_cache_response_still_valid_strategy(mock_time: mock.Mock):
     )
 
 
-@responses.activate
 def test_cache_response_force_fresh(
+    httpx_mock: HTTPXMock,
     web_response_mock: web.WebResponse,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
     mock_time: mock.Mock,
+    *,
     caplog: pytest.LogCaptureFixture,
 ):
     cache = {"https://api.spotify.com/v1/tracks/abc": web_response_mock}
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
-        json={"uri": "new"},
-    )
     mock_time.return_value = 9999
 
     assert not web_response_mock.still_valid()
@@ -1622,22 +1612,22 @@ def test_cache_response_force_fresh(
         cache,
         expiry_strategy=web.ExpiryStrategy.FORCE_FRESH,
     )
-    assert len(responses.calls) == 0
+    assert len(httpx_mock.get_requests()) == 0
     assert result["uri"] == "spotify:track:abc"
 
 
-@responses.activate
 def test_dont_cache_bad_status(
+    httpx_mock: HTTPXMock,
     web_track_mock: dict[str, Any],
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
 ):
     cache = {}
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
-        status=404,
+        status_code=404,
     )
 
     result = oauth_client.get("https://api.spotify.com/v1/tracks/abc", cache)
@@ -1646,51 +1636,49 @@ def test_dont_cache_bad_status(
     assert "https://api.spotify.com/v1/tracks/abc" not in cache
 
 
-@responses.activate
 def test_cache_key_uses_path(
+    httpx_mock: HTTPXMock,
     web_track_mock: dict[str, Any],
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
 ):
     cache = {}
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
 
     result = oauth_client.get("tracks/abc", cache)
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert cache["tracks/abc"] == result
     assert result.url == "https://api.spotify.com/v1/tracks/abc"
 
 
-@responses.activate
 def test_cache_normalised_query_string(
+    httpx_mock: HTTPXMock,
     mock_time: mock.Mock,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
 ):
     cache = {}
     url = "https://api.spotify.com/v1/tracks/abc"
-    responses.add(
-        responses.GET,
-        url,
+    httpx_mock.add_response(
+        method="GET",
+        url=f"{url}?b=bar&f=foo",
         json={"uri": "foobar"},
-        match=[matchers.query_string_matcher("b=bar&f=foo")],
     )
-    responses.add(
-        responses.GET,
-        url,
+    httpx_mock.add_response(
+        method="GET",
+        url=f"{url}?b=bar&f=cat",
         json={"uri": "cat"},
-        match=[matchers.query_string_matcher("b=bar&f=cat")],
     )
     mock_time.return_value = 0
 
     r1 = oauth_client.get("tracks/abc?f=foo&b=bar", cache)
     r2 = oauth_client.get("tracks/abc?b=bar&f=foo", cache)
     r3 = oauth_client.get("tracks/abc?b=bar&f=cat", cache)
-    assert len(responses.calls) == 2
+    assert len(httpx_mock.get_requests()) == 2
     assert r1["uri"] == "foobar"
     assert r1 == r2
     assert r1 != r3
@@ -1699,50 +1687,50 @@ def test_cache_normalised_query_string(
 
 
 @pytest.mark.parametrize(("status", "unchanged"), [(304, True), (200, False)])
-@responses.activate
 def test_cache_expired_with_etag(
+    httpx_mock: HTTPXMock,
     web_response_mock_etag: web.WebResponse,
     mock_time: mock.Mock,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
-    caplog: pytest.LogCaptureFixture,
     *,
+    caplog: pytest.LogCaptureFixture,
     status: int,
     unchanged: bool,
 ):
     cache = {"tracks/abc": web_response_mock_etag}
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
-        status=status,
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
+        status_code=status,
     )
     mock_time.return_value = web_response_mock_etag._expires + 1
     assert not cache["tracks/abc"].still_valid()
 
     result = oauth_client.get("tracks/abc", cache)
-    assert len(responses.calls) == 1
-    assert responses.calls[0].request.headers["If-None-Match"] == '"1234"'
+    assert len(httpx_mock.get_requests()) == 1
+    assert httpx_mock.get_requests()[0].headers["If-None-Match"] == '"1234"'
     assert cache["tracks/abc"] == result
     assert result.status_unchanged is unchanged
     assert (result.items() == web_response_mock_etag.items()) == unchanged
 
 
-@responses.activate
 def test_cache_miss_no_etag(
+    httpx_mock: HTTPXMock,
     web_response_mock_etag: web.WebResponse,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
 ):
     cache = {"tracks/abc": web_response_mock_etag}
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/xyz",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/xyz",
         json={"uri": "spotify:track:xyz"},
     )
 
     result = oauth_client.get("tracks/xyz", cache)
-    assert len(responses.calls) == 1
-    assert "If-None-Match" not in responses.calls[0].request.headers
+    assert len(httpx_mock.get_requests()) == 1
+    assert "If-None-Match" not in httpx_mock.get_requests()[0].headers
     assert result["uri"] == "spotify:track:xyz"
     assert cache["tracks/xyz"] == result
 
@@ -1771,50 +1759,48 @@ def test_increase_expiry_skipped_for_cached_response(
     assert web_response_mock._expires == 1000
 
 
-@responses.activate
 def test_fresh_response_changed(
-    skip_refresh_token: mock.Mock, oauth_client: web.OAuthClient
+    httpx_mock: HTTPXMock, skip_refresh_token: mock.Mock, oauth_client: web.OAuthClient
 ):
     cache = {}
-    responses.add(responses.GET, "https://api.spotify.com/v1/foo", json={})
+    httpx_mock.add_response(method="GET", url="https://api.spotify.com/v1/foo", json={})
 
     result = oauth_client.get("foo", cache)
 
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert not result.status_unchanged
 
 
-@responses.activate
 def test_cached_response_unchanged(
+    httpx_mock: HTTPXMock,
     web_response_mock: web.WebResponse,
     skip_refresh_token: mock.Mock,
     oauth_client: web.OAuthClient,
     mock_time: mock.Mock,
 ):
     cache = {"foo": web_response_mock}
-    responses.add(responses.GET, "https://api.spotify.com/v1/foo", json={})
     mock_time.return_value = 0
 
     result = oauth_client.get("foo", cache)
 
-    assert len(responses.calls) == 0
+    assert len(httpx_mock.get_requests()) == 0
     assert result.status_unchanged
 
 
-@responses.activate
 def test_updated_responses_changed(
+    httpx_mock: HTTPXMock,
     web_response_mock: web.WebResponse,
     oauth_client: web.OAuthClient,
     mock_time: mock.Mock,
 ):
     cache = {"foo": web_response_mock}
-    responses.add(responses.GET, "https://api.spotify.com/v1/foo", json={})
+    httpx_mock.add_response(method="GET", url="https://api.spotify.com/v1/foo", json={})
     oauth_client._expires = 2000
     mock_time.return_value = 1001
 
     result = oauth_client.get("foo", cache)
 
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert not result.status_unchanged
 
 
@@ -1943,7 +1929,7 @@ class TestSpotifyOAuthClient:
     def test_playlist_required_fields(self, field: str):
         assert field in web.SpotifyOAuthClient.PLAYLIST_FIELDS
 
-    def test_configures_proxy(self):
+    def test_configures_proxy(self, httpx_mock: HTTPXMock):
         proxy_config = {
             "scheme": "https",
             "hostname": "my-proxy.example.com",
@@ -1955,49 +1941,51 @@ class TestSpotifyOAuthClient:
             client_id=None, client_secret=None, proxy_config=proxy_config
         )
 
-        assert (
-            client._session.proxies["https"]
-            == "https://alice:s3cret@my-proxy.example.com:8080"
+        httpx_mock.add_response(
+            url=url("me"),
+            proxy_url="https://alice:s3cret@my-proxy.example.com:8080/",
         )
+
+        assert client._client.get(url("me")).is_success
 
     def test_configures_web_api_url(self, spotify_client: web.SpotifyOAuthClient):
         assert spotify_client._base_url == "https://api.spotify.com/v1"
 
-    @responses.activate
     def test_login_alice(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
         spotify_client.user_id = None
-        responses.add(responses.GET, url("me"), json={"id": "alice"})
+        httpx_mock.add_response(method="GET", url=url("me"), json={"id": "alice"})
 
         assert spotify_client.login()
         assert spotify_client.user_id == "alice"
         assert "Logged into Spotify Web API as alice" in caplog.text
 
-    @responses.activate
     def test_login_fails(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
         spotify_client.user_id = None
-        responses.add(responses.GET, url("me"), json={})
+        httpx_mock.add_response(method="GET", url=url("me"), json={})
 
         assert not spotify_client.login()
         assert spotify_client.user_id is None
         assert "Failed to load Spotify user profile" in caplog.text
 
-    @responses.activate
     def test_get_one_error(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
-        responses.add(
-            responses.GET,
-            url("foo"),
+        httpx_mock.add_response(
+            method="GET",
+            url=url("foo"),
             json={"error": "bar"},
         )
 
@@ -2006,39 +1994,42 @@ class TestSpotifyOAuthClient:
         assert result == {}
         assert "Spotify Web API request failed: bar" in caplog.text
 
-    @responses.activate
-    def test_get_one_cached(self, spotify_client: web.SpotifyOAuthClient):
-        responses.add(responses.GET, url("foo"))
+    def test_get_one_cached(
+        self, httpx_mock: HTTPXMock, spotify_client: web.SpotifyOAuthClient
+    ):
+        httpx_mock.add_response(method="GET", url=url("foo"))
 
         spotify_client.get_one("foo")
         spotify_client.get_one("foo")
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         assert "foo" in spotify_client._cache
 
-    @responses.activate
     def test_get_one_increased_expiry(
-        self, mock_time: mock.Mock, spotify_client: web.SpotifyOAuthClient
+        self,
+        httpx_mock: HTTPXMock,
+        mock_time: mock.Mock,
+        spotify_client: web.SpotifyOAuthClient,
     ):
-        responses.add(responses.GET, url("foo"))
+        httpx_mock.add_response(method="GET", url=url("foo"))
         mock_time.return_value = 1000
 
         result = spotify_client.get_one("foo")
 
         assert result._expires == 1000 + spotify_client.DEFAULT_EXTRA_EXPIRY
 
-    @responses.activate
     def test_get_one_retry_header(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
         spotify_client._timeout = 0
-        responses.add(
-            responses.GET,
-            url("foo"),
-            status=429,
-            adding_headers={"Retry-After": "66"},
+        httpx_mock.add_response(
+            method="GET",
+            url=url("foo"),
+            status_code=429,
+            headers={"Retry-After": "66"},
         )
 
         result = spotify_client.get_one("foo")
@@ -2048,10 +2039,13 @@ class TestSpotifyOAuthClient:
             "Retrying https://api.spotify.com/v1/foo in 66.000 seconds." in caplog.text
         )
 
-    @responses.activate
-    def test_get_all(self, spotify_client: web.SpotifyOAuthClient):
-        responses.add(responses.GET, url("page1"), json={"n": 1, "next": "page2"})
-        responses.add(responses.GET, url("page2"), json={"n": 2})
+    def test_get_all(
+        self, httpx_mock: HTTPXMock, spotify_client: web.SpotifyOAuthClient
+    ):
+        httpx_mock.add_response(
+            method="GET", url=url("page1"), json={"n": 1, "next": "page2"}
+        )
+        httpx_mock.add_response(method="GET", url=url("page2"), json={"n": 2})
 
         results = list(spotify_client.get_all("page1"))
 
@@ -2059,20 +2053,24 @@ class TestSpotifyOAuthClient:
         assert results[0].get("n") == 1
         assert results[1].get("n") == 2
 
-    @responses.activate
-    def test_get_all_none(self, spotify_client: web.SpotifyOAuthClient):
+    def test_get_all_none(
+        self, httpx_mock: HTTPXMock, spotify_client: web.SpotifyOAuthClient
+    ):
         results = list(spotify_client.get_all(None))
 
-        assert len(responses.calls) == 0
+        assert len(httpx_mock.get_requests()) == 0
         assert len(results) == 0
 
-    @responses.activate
-    def test_get_user_playlists_empty(self, spotify_client: web.SpotifyOAuthClient):
-        responses.add(responses.GET, url("users/alice/playlists"), json={})
+    def test_get_user_playlists_empty(
+        self, httpx_mock: HTTPXMock, spotify_client: web.SpotifyOAuthClient
+    ):
+        httpx_mock.add_response(
+            method="GET", url=url("users/alice/playlists?limit=50"), json={}
+        )
 
         result = list(spotify_client.get_user_playlists())
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         assert len(result) == 0
 
     @pytest.mark.parametrize(
@@ -2099,33 +2097,35 @@ class TestSpotifyOAuthClient:
         )
         assert len(result) == 0
 
-    @responses.activate
     def test_get_user_playlists_sets_params(
-        self, spotify_client: web.SpotifyOAuthClient
+        self, httpx_mock: HTTPXMock, spotify_client: web.SpotifyOAuthClient
     ):
-        responses.add(responses.GET, url("users/alice/playlists"), json={})
+        httpx_mock.add_response(
+            method="GET", url=url("users/alice/playlists?limit=50"), json={}
+        )
 
         list(spotify_client.get_user_playlists())
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         encoded_params = urllib.parse.urlencode({"limit": 50})
-        assert responses.calls[0].request.url == url(
+        assert httpx_mock.get_requests()[0].url == url(
             f"users/alice/playlists?{encoded_params}"
         )
 
-    @responses.activate
-    def test_get_user_playlists(self, spotify_client: web.SpotifyOAuthClient):
-        responses.add(
-            responses.GET,
-            url("users/alice/playlists?limit=50"),
+    def test_get_user_playlists(
+        self, httpx_mock: HTTPXMock, spotify_client: web.SpotifyOAuthClient
+    ):
+        httpx_mock.add_response(
+            method="GET",
+            url=url("users/alice/playlists?limit=50"),
             json={
                 "next": url("users/alice/playlists?offset=50"),
                 "items": ["playlist0", "playlist1", "playlist2"],
             },
         )
-        responses.add(
-            responses.GET,
-            url("users/alice/playlists?limit=50&offset=50"),
+        httpx_mock.add_response(
+            method="GET",
+            url=url("users/alice/playlists?limit=50&offset=50"),
             json={
                 "next": None,
                 "items": ["playlist3", "playlist4", "playlist5"],
@@ -2134,20 +2134,20 @@ class TestSpotifyOAuthClient:
 
         results = list(spotify_client.get_user_playlists())
 
-        assert len(responses.calls) == 2
+        assert len(httpx_mock.get_requests()) == 2
         assert len(results) == 6
         assert [f"playlist{i}" for i in range(6)] == results
 
-    @responses.activate
     def test_with_all_tracks_error(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         foo_album_response: web.WebResponse,
         caplog: pytest.LogCaptureFixture,
     ):
-        responses.add(
-            responses.GET,
-            foo_album_response["tracks"]["next"],
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_album_response["tracks"]["next"],
             json={"error": "baz"},
         )
 
@@ -2156,55 +2156,53 @@ class TestSpotifyOAuthClient:
         assert result == {}
         assert "Spotify Web API request failed: baz" in caplog.text
 
-    @responses.activate
     def test_with_all_tracks(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         foo_album_response: web.WebResponse,
         foo_album_next_tracks: dict[str, Any],
     ):
-        responses.add(
-            responses.GET,
-            foo_album_next_tracks["href"],
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_album_next_tracks["href"],
             json=foo_album_next_tracks,
         )
 
         result = spotify_client._with_all_tracks(foo_album_response)
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         assert result["tracks"]["items"] == [3, 4, 5, 6, 7, 8]
 
-    @responses.activate
     def test_with_all_tracks_uses_cached_tracks_when_unchanged(
         self,
+        httpx_mock: HTTPXMock,
         mock_time: mock.Mock,
         foo_album_response: web.WebResponse,
         foo_album_next_tracks: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
     ):
-        responses.add(
-            responses.GET,
-            foo_album_next_tracks["href"],
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_album_next_tracks["href"],
             json=foo_album_next_tracks,
         )
         mock_time.return_value = -1000
 
         result1 = spotify_client._with_all_tracks(foo_album_response)
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         cache_keys = list(spotify_client._cache.keys())
         assert len(cache_keys) == 1
 
-        responses.calls.reset()
         mock_time.return_value = 1000
 
         foo_album_response.status_code = 304
         result2 = spotify_client._with_all_tracks(foo_album_response)
 
-        assert len(responses.calls) == 0
+        assert len(httpx_mock.get_requests()) == 1
         assert result1 == result2
 
-    @responses.activate
     @pytest.mark.parametrize(
         ("uri", "success"),
         [
@@ -2218,43 +2216,57 @@ class TestSpotifyOAuthClient:
     )
     def test_get_playlist(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         bar_playlist: dict[str, Any],
+        playlist_parms: str,
+        *,
         uri: Uri,
         success: bool,
     ):
-        responses.add(responses.GET, bar_playlist["href"], json=bar_playlist)
-        responses.add(responses.GET, url("playlists/fake"), json=None)
+        httpx_mock.add_response(
+            method="GET", url=bar_playlist["href"], json=bar_playlist, is_optional=True
+        )
+        httpx_mock.add_response(
+            method="GET",
+            url=url(f"playlists/fake?{playlist_parms}"),
+            json=None,
+            is_optional=True,
+        )
 
         result = spotify_client.get_playlist(uri)
 
         if success:
-            assert len(responses.calls) == 1
+            assert len(httpx_mock.get_requests()) == 1
             assert result == bar_playlist
         else:
             assert result == {}
 
-    @responses.activate
     def test_get_playlist_sets_params_for_playlist(
-        self, spotify_client: web.SpotifyOAuthClient, playlist_parms: str
+        self,
+        httpx_mock: HTTPXMock,
+        spotify_client: web.SpotifyOAuthClient,
+        playlist_parms: str,
     ):
-        responses.add(responses.GET, url("playlists/bar"), json={})
+        httpx_mock.add_response(
+            method="GET", url=url(f"playlists/bar?{playlist_parms}"), json={}
+        )
 
         spotify_client.get_playlist(Uri("spotify:playlist:bar"))
 
-        assert len(responses.calls) == 1
-        assert responses.calls[0].request.url.endswith(playlist_parms)
+        assert len(httpx_mock.get_requests()) == 1
+        assert str(httpx_mock.get_requests()[0].url).endswith(playlist_parms)
 
-    @responses.activate
     def test_get_playlist_error(
         self,
+        httpx_mock: HTTPXMock,
         foo_playlist: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
-        responses.add(
-            responses.GET,
-            foo_playlist["href"],
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_playlist["href"],
             json={"error": "bar"},
         )
 
@@ -2263,56 +2275,56 @@ class TestSpotifyOAuthClient:
         assert result == {}
         assert "Spotify Web API request failed: bar" in caplog.text
 
-    @responses.activate
     def test_get_playlist_sets_params_for_tracks(
         self,
+        httpx_mock: HTTPXMock,
         foo_playlist: dict[str, Any],
         foo_playlist_tracks: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
         playlist_tracks_parms: str,
     ):
         foo_playlist_tracks["next"] = f"{foo_playlist_tracks['href']}&offset=10"
-        responses.add(
-            responses.GET,
-            foo_playlist["href"],
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_playlist["href"],
             json=foo_playlist,
         )
-        responses.add(
-            responses.GET,
-            foo_playlist_tracks["href"],
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_playlist_tracks["href"],
             json=foo_playlist_tracks,
         )
-        responses.add(responses.GET, foo_playlist_tracks["next"], json={})
+        httpx_mock.add_response(method="GET", url=foo_playlist_tracks["next"], json={})
 
         spotify_client.get_playlist(Uri("spotify:playlist:foo"))
 
-        assert len(responses.calls) == 3
-        assert responses.calls[1].request.url.endswith(playlist_tracks_parms)
-        assert responses.calls[2].request.url.endswith(
+        assert len(httpx_mock.get_requests()) == 3
+        assert str(httpx_mock.get_requests()[1].url).endswith(playlist_tracks_parms)
+        assert str(httpx_mock.get_requests()[2].url).endswith(
             f"{playlist_tracks_parms}&offset=10"
         )
 
-    @responses.activate
     def test_get_playlist_collates_tracks(
         self,
+        httpx_mock: HTTPXMock,
         foo_playlist: dict[str, Any],
         foo_playlist_tracks: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
     ):
-        responses.add(
-            responses.GET,
-            foo_playlist["href"],
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_playlist["href"],
             json=foo_playlist,
         )
-        responses.add(
-            responses.GET,
-            foo_playlist_tracks["href"],
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_playlist_tracks["href"],
             json=foo_playlist_tracks,
         )
 
         result = spotify_client.get_playlist(Uri("spotify:playlist:foo"))
 
-        assert len(responses.calls) == 2
+        assert len(httpx_mock.get_requests()) == 2
         assert result["tracks"]["items"] == [1, 2, 3, 4, 5]
 
     @pytest.mark.parametrize(
@@ -2343,35 +2355,34 @@ class TestSpotifyOAuthClient:
 
         assert spotify_client.logged_in is expected
 
-    @responses.activate
     def test_get_albums(
         self,
+        httpx_mock: HTTPXMock,
         foo_album: dict[str, Any],
         foo_album_next_tracks: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
     ):
-        responses.add(
-            responses.GET,
-            url("albums"),
-            match=[matchers.query_string_matcher("ids=foo&market=from_token")],
+        httpx_mock.add_response(
+            method="GET",
+            url=url("albums?ids=foo&market=from_token"),
             json={"albums": [foo_album]},
         )
-        responses.add(
-            responses.GET,
-            url("albums/foo/tracks"),
+        httpx_mock.add_response(
+            method="GET",
+            url=foo_album_next_tracks["href"],
             json=foo_album_next_tracks,
         )
 
         link = web.WebLink.from_uri(Uri("spotify:album:foo"))
         results = list(spotify_client.get_albums([link]))
 
-        assert len(responses.calls) == 2
+        assert len(httpx_mock.get_requests()) == 2
         assert len(results) == 1
         assert results[0]["tracks"]["items"] == [3, 4, 5, 6, 7, 8]
 
-    @responses.activate
     def test_get_album_wrong_linktype(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
@@ -2379,29 +2390,27 @@ class TestSpotifyOAuthClient:
         link.type = "your"
         results = list(spotify_client.get_albums([link]))
 
-        assert len(responses.calls) == 0
+        assert len(httpx_mock.get_requests()) == 0
         assert len(results) == 0
         assert "Expecting Spotify album URI" in caplog.text
 
-    @responses.activate
     @pytest.mark.parametrize("all_tracks", [True, False])
     def test_get_artist_albums(
         self,
+        httpx_mock: HTTPXMock,
         artist_albums_mock: dict[str, Any],
         web_album_mock: dict[str, Any],
         web_album_mock2: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
+        *,
         all_tracks: bool,
     ):
-        responses.add(
-            responses.GET,
-            url("artists/abba/albums"),
+        httpx_mock.add_response(
+            method="GET",
+            url=url(
+                "artists/abba/albums?market=from_token&include_groups=single%2Calbum"
+            ),
             json=artist_albums_mock,
-            match=[
-                matchers.query_string_matcher(
-                    "market=from_token&include_groups=single%2Calbum"
-                )
-            ],
         )
         spotify_client.get_albums = mock.Mock(
             return_value=[web_album_mock, web_album_mock2]
@@ -2410,7 +2419,7 @@ class TestSpotifyOAuthClient:
         link = web.WebLink.from_uri(Uri("spotify:artist:abba"))
         results = list(spotify_client.get_artist_albums(link, all_tracks=all_tracks))
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         assert spotify_client.get_albums.call_count == (1 if all_tracks else 0)
         assert len(results) == 2
         assert results[0]["name"] == "DEF 456"
@@ -2423,28 +2432,30 @@ class TestSpotifyOAuthClient:
             assert "tracks" not in results[0]
             assert "tracks" not in results[1]
 
-    @responses.activate
     def test_get_artist_albums_error(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
-        responses.add(
-            responses.GET,
-            url("artists/abba/albums"),
+        httpx_mock.add_response(
+            method="GET",
+            url=url(
+                "artists/abba/albums?market=from_token&include_groups=single%2Calbum"
+            ),
             json={"error": "bar"},
         )
 
         link = web.WebLink.from_uri(Uri("spotify:artist:abba"))
         results = list(spotify_client.get_artist_albums(link))
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         assert len(results) == 0
         assert "Spotify Web API request failed" in caplog.text
 
-    @responses.activate
     def test_get_artist_albums_wrong_linktype(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
@@ -2452,20 +2463,22 @@ class TestSpotifyOAuthClient:
         link.type = "your"
         results = list(spotify_client.get_artist_albums(link))
 
-        assert len(responses.calls) == 0
+        assert len(httpx_mock.get_requests()) == 0
         assert len(results) == 0
         assert "Expecting Spotify artist URI" in caplog.text
 
-    @responses.activate
     def test_get_artist_albums_value_error(
         self,
+        httpx_mock: HTTPXMock,
         web_album_mock: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
-        responses.add(
-            responses.GET,
-            url("artists/abba/albums"),
+        httpx_mock.add_response(
+            method="GET",
+            url=url(
+                "artists/abba/albums?market=from_token&include_groups=single%2Calbum"
+            ),
             json={
                 "href": url("artists/abba/albums"),
                 "items": [{"uri": "BLOPP"}, web_album_mock],
@@ -2478,7 +2491,7 @@ class TestSpotifyOAuthClient:
         results = list(spotify_client.get_artist_albums(link))
 
         album_link = web.WebLink.from_uri(Uri(web_album_mock["uri"]))
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         assert spotify_client.get_albums.call_args == mock.call(
             [album_link],
         )
@@ -2486,7 +2499,6 @@ class TestSpotifyOAuthClient:
         assert results[0]["name"] == "DEF 456"
         assert "Could not parse 'BLOPP' as a Spotify URI" in caplog.text
 
-    @responses.activate
     @pytest.mark.parametrize(
         ("uri", "success"),
         [
@@ -2500,66 +2512,63 @@ class TestSpotifyOAuthClient:
     )
     def test_get_track(
         self,
+        httpx_mock: HTTPXMock,
         web_track_mock: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
         uri: Uri,
         success: bool,
     ):
-        responses.add(
-            responses.GET,
-            url("tracks/abc"),
+        httpx_mock.add_response(
+            method="GET",
+            url=url("tracks/abc?market=from_token"),
             json=web_track_mock,
+            is_optional=True,
         )
-        responses.add(
-            responses.GET,
-            url("tracks/xyz"),
+        httpx_mock.add_response(
+            method="GET",
+            url=url("tracks/xyz?market=from_token"),
             json={},
+            is_optional=True,
         )
 
         link = web.WebLink.from_uri(uri)
         result = spotify_client.get_track(link)
 
         if success:
-            assert len(responses.calls) == 1
+            assert len(httpx_mock.get_requests()) == 1
             assert result == web_track_mock
         else:
             assert result == {}
 
-    @responses.activate
     def test_get_artist_top_tracks(
         self,
+        httpx_mock: HTTPXMock,
         web_track_mock: dict[str, Any],
         spotify_client: web.SpotifyOAuthClient,
     ):
-        responses.add(
-            responses.GET,
-            url("artists/baz/top-tracks"),
+        httpx_mock.add_response(
+            method="GET",
+            url=url("artists/baz/top-tracks?market=from_token"),
             json={"tracks": [web_track_mock, web_track_mock]},
         )
         link = web.WebLink.from_uri(Uri("spotify:artist:baz"))
         results = spotify_client.get_artist_top_tracks(link)
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         assert len(results) == 2
         assert results[0]["name"] == "ABC 123"
 
-    @responses.activate
     def test_get_artist_top_tracks_invalid_uri(
         self,
-        web_track_mock: dict[str, Any],
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         caplog: pytest.LogCaptureFixture,
     ):
-        responses.add(
-            responses.GET,
-            url("artists/baz/top-tracks"),
-            json={"tracks": [web_track_mock, web_track_mock]},
-        )
         link = web.WebLink.from_uri(Uri("spotify:artist:baz"))
         link.type = "your"
         results = spotify_client.get_artist_top_tracks(link)
 
-        assert len(responses.calls) == 0
+        assert len(httpx_mock.get_requests()) == 0
         assert len(results) == 0
         assert "Expecting Spotify artist URI" in caplog.text
 
@@ -2628,7 +2637,6 @@ class TestSpotifyOAuthClient:
         results = dict(spotify_client.get_batch(web.LinkType("track"), links))
         assert results == {}
 
-    @responses.activate
     @pytest.mark.parametrize(
         ("res_types"),
         [
@@ -2638,6 +2646,7 @@ class TestSpotifyOAuthClient:
     )
     def test_get_batch_web_response(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         web_track_mock: dict[str, Any],
         web_album_mock: dict[str, Any],
@@ -2646,12 +2655,9 @@ class TestSpotifyOAuthClient:
         mock_res = web_track_mock if res_types == "tracks" else web_album_mock
         mock_id = mock_res["id"]
         mock_type = mock_res["type"]
-        responses.add(
-            responses.GET,
-            url(res_types),
-            match=[
-                matchers.query_string_matcher(f"ids={mock_id}%2Cbar&market=from_token")
-            ],
+        httpx_mock.add_response(
+            method="GET",
+            url=url(f"{res_types}?ids={mock_id}%2Cbar&market=from_token"),
             json={res_types: [mock_res]},
         )
         links = [
@@ -2667,24 +2673,23 @@ class TestSpotifyOAuthClient:
         assert type(result) is web.WebResponse
         assert result.copy() == mock_res
 
-    @responses.activate
     def test_get_batch_error(
         self,
+        httpx_mock: HTTPXMock,
         spotify_client: web.SpotifyOAuthClient,
         web_album_mock: dict[str, Any],
         caplog: pytest.LogCaptureFixture,
     ):
-        responses.add(
-            responses.GET,
-            url("albums"),
-            match=[matchers.query_string_matcher("ids=def&market=from_token")],
+        httpx_mock.add_response(
+            method="GET",
+            url=url("albums?ids=def&market=from_token"),
             json={"albums": [web_album_mock, {"error": "bar"}, None]},
         )
 
         link = web.WebLink.from_uri(Uri(web_album_mock["uri"]))
         results = dict(spotify_client.get_batch(link.type, [link]))
 
-        assert len(responses.calls) == 1
+        assert len(httpx_mock.get_requests()) == 1
         assert len(results) == 1
         assert results[link]["name"] == "DEF 456"
         assert "Invalid batch item" in caplog.text
@@ -2754,8 +2759,8 @@ def test_weblink_from_uri_raises(uri: Uri):
     assert f"Could not parse {uri!r} as a Spotify URI" in str(excinfo.value)
 
 
-@responses.activate
 def test_get_persists_proxy_bridge_ready_state(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
     mock_time: mock.Mock,
@@ -2768,21 +2773,21 @@ def test_get_persists_proxy_bridge_ready_state(
         auth_state_path=refresh_token_path,
         proxy_config=None,
     )
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json={
             "access_token": "access-token-2",
             "token_type": "Bearer",
             "expires_in": 3600,
         },
-        match=[
-            matchers.urlencoded_params_matcher({"grant_type": "client_credentials"})
-        ],
+        match_content=urllib.parse.urlencode(
+            {"grant_type": "client_credentials"}
+        ).encode(),
     )
-    responses.add(
-        responses.GET,
-        "https://api.spotify.com/v1/tracks/abc",
+    httpx_mock.add_response(
+        method="GET",
+        url="https://api.spotify.com/v1/tracks/abc",
         json=web_track_mock,
     )
     mock_time.return_value = 1000
@@ -2797,8 +2802,8 @@ def test_get_persists_proxy_bridge_ready_state(
     }
 
 
-@responses.activate
 def test_get_recovers_from_bridge_error_with_corrected_credentials(
+    httpx_mock: HTTPXMock,
     config: dict[str, Any],
     tmp_path: Path,
     mock_time: mock.Mock,
@@ -2810,14 +2815,14 @@ def test_get_recovers_from_bridge_error_with_corrected_credentials(
         auth_state_path=refresh_token_path,
         proxy_config=None,
     )
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json={
             "error": "invalid_grant",
             "error_description": "Bridge token expired",
         },
-        status=400,
+        status_code=400,
     )
     mock_time.return_value = 1000
 
@@ -2840,9 +2845,9 @@ def test_get_recovers_from_bridge_error_with_corrected_credentials(
         auth_state_path=refresh_token_path,
         proxy_config=None,
     )
-    responses.add(
-        responses.POST,
-        "https://auth.mopidy.com/spotify/token",
+    httpx_mock.add_response(
+        method="POST",
+        url="https://auth.mopidy.com/spotify/token",
         json={
             "access_token": "access-token-2",
             "token_type": "Bearer",
@@ -2851,8 +2856,8 @@ def test_get_recovers_from_bridge_error_with_corrected_credentials(
     )
 
     assert corrected_client.token() == "access-token-2"
-    assert len(responses.calls) == 2
-    assert responses.calls[1].request.headers["Authorization"] == (
+    assert len(httpx_mock.get_requests()) == 2
+    assert httpx_mock.get_requests()[1].headers["Authorization"] == (
         "Basic Y29ycmVjdGVkLWNsaWVudC1pZDpjb3JyZWN0ZWQtY2xpZW50LXNlY3JldA=="
     )
     assert json.loads(refresh_token_path.read_text(encoding="utf-8")) == {
