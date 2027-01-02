@@ -54,7 +54,7 @@ def run_auth_command(
 
 
 @auth_app.command(help="Let Mopidy search Spotify and read your library.")
-def web(
+def webapi(
     *,
     storage: Annotated[
         flow.StoragePolicy,

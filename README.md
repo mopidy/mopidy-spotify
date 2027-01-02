@@ -79,10 +79,10 @@ over SSH, for example on a Raspberry Pi, and open the links on any device.
 If Mopidy runs as a system service, replace `mopidy` with `sudo mopidyctl` in all
 commands. Otherwise, run the commands as the same user that runs Mopidy.
 
-1. Give access to your library and search:
+1. Give access to your library and search (the Spotify Web API):
 
    ```sh
-   mopidy spotify auth web
+   mopidy spotify auth webapi
    ```
 
    Open the link and approve access. Then copy the result from the browser and
