@@ -2,7 +2,6 @@ from typing import Any
 from unittest import mock, skip
 
 import pytest
-import requests
 from mopidy import backend as backend_api
 from pydantic import SecretStr
 
@@ -10,7 +9,7 @@ from mopidy_spotify import Extension, backend, playlists
 from mopidy_spotify.backend import SpotifyPlaybackProvider
 from mopidy_spotify.library import SpotifyLibraryProvider
 from mopidy_spotify.oauth import pkce, state, store
-from mopidy_spotify.oauth.tokens import OAuthTokenResponse
+from mopidy_spotify.oauth.tokens import OAuthTokenResponse, TokenRequest
 from tests import ThreadJoiner
 
 
@@ -92,7 +91,7 @@ def test_on_start_configures_web_client(
     )
     source = web_mock.SpotifyOAuthClient.call_args.kwargs["token_source"]
 
-    def exchange(request: requests.Request) -> tuple[OAuthTokenResponse, int]:
+    def exchange(request: TokenRequest) -> tuple[OAuthTokenResponse, int]:
         assert request.auth == ("1234567", "AbCdEfG")
         return OAuthTokenResponse(
             access_token="bridge-access-token",  # noqa: S106
@@ -127,7 +126,7 @@ def test_on_start_allows_pkce_without_bridge_credentials(
     )
     source = web_mock.SpotifyOAuthClient.call_args.kwargs["token_source"]
 
-    def exchange(request: requests.Request) -> tuple[OAuthTokenResponse, int]:
+    def exchange(request: TokenRequest) -> tuple[OAuthTokenResponse, int]:
         assert request.auth is None
         assert request.data == {
             "client_id": pkce.CLIENT_ID,

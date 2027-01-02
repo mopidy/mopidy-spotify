@@ -52,23 +52,23 @@ def test_generate_authorization_url_preserves_pkce_parameters() -> None:
     }
 
 
-def test_exchange_code_request_encodes_authorization_code_and_verifier() -> None:
+def test_exchange_code_request_has_authorization_code_and_verifier() -> None:
     code = "code+/=&?"
     verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 
-    request = pkce.exchange_code_request(code, verifier).prepare()
+    request = pkce.exchange_code_request(code, verifier)
 
-    assert request.method == "POST"
     assert request.url == "https://accounts.spotify.com/api/token"
-    assert request.headers["Content-Type"] == "application/x-www-form-urlencoded"
-    assert isinstance(request.body, str)
-    assert parse_qs(request.body) == {
-        "client_id": [pkce.CLIENT_ID],
-        "grant_type": ["authorization_code"],
-        "code": [code],
-        "redirect_uri": [pkce.REDIRECT_URI],
-        "code_verifier": [verifier],
+    assert request.auth is None
+    assert request.data == {
+        "client_id": pkce.CLIENT_ID,
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": pkce.REDIRECT_URI,
+        "code_verifier": verifier,
     }
+    assert code not in repr(request)
+    assert verifier not in repr(request)
 
 
 def test_parse_authorization_result_parses_redirect_url() -> None:

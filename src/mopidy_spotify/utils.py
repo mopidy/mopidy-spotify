@@ -7,7 +7,7 @@ import operator
 import time
 from typing import TYPE_CHECKING
 
-import requests
+import httpx
 from mopidy import httpclient
 
 from mopidy_spotify import Extension, __version__
@@ -23,19 +23,13 @@ logger = logging.getLogger(__name__)
 TRACE = logging.getLevelNamesMapping()["TRACE"]
 
 
-def get_requests_session(
-    proxy_config: ProxyConfig | None,
-) -> requests.Session:
+def get_httpx_client(proxy_config: ProxyConfig | None) -> httpx.Client:
     user_agent = f"{Extension.dist_name}/{__version__}"
-    proxy = httpclient.format_proxy(proxy_config) if proxy_config else None
-    full_user_agent = httpclient.format_user_agent(user_agent)
-
-    session = requests.Session()
-    if proxy:
-        session.proxies.update({"http": proxy, "https": proxy})
-    session.headers.update({"user-agent": full_user_agent})
-
-    return session
+    return httpx.Client(
+        proxy=httpclient.format_proxy(proxy_config) if proxy_config else None,
+        headers={"user-agent": httpclient.format_user_agent(user_agent)},
+        follow_redirects=True,
+    )
 
 
 @contextlib.contextmanager

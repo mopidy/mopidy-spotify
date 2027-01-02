@@ -24,7 +24,6 @@ def test_pkce_provider_builds_refresh_token_request(authorized: state.PkceAuthor
     provider = providers.PkceProvider()
     assert provider.supports(authorized)
     request = provider.request(authorized)
-    assert request.method == "POST"
     assert request.url == providers.SPOTIFY_REFRESH_URL
     assert request.auth is None
     assert request.data == {
@@ -95,7 +94,6 @@ def test_bridge_provider_builds_client_credentials_request(
 ):
     assert bridge.supports(None)
     request = bridge.request(None)
-    assert request.method == "POST"
     assert request.url == providers.BRIDGE_REFRESH_URL
     assert request.auth == ("client-id", "client-secret")
     assert request.data == {"grant_type": "client_credentials"}

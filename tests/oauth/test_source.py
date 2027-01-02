@@ -3,7 +3,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import requests
 from pydantic import SecretStr
 
 from mopidy_spotify.oauth import providers, state, store
@@ -13,6 +12,7 @@ from mopidy_spotify.oauth.tokens import (
     OAuthPermanentRefreshError,
     OAuthTokenRefreshError,
     OAuthTokenResponse,
+    TokenRequest,
 )
 
 
@@ -133,10 +133,10 @@ def test_status_and_refresh_use_the_same_authorization_decision(
     )
     previous = auth_store.load()
     previous_bytes = auth_store.path.read_bytes() if auth_store.path.exists() else None
-    calls: list[requests.Request] = []
+    calls: list[TokenRequest] = []
     token = _token_response()
 
-    def exchange(request: requests.Request) -> tuple[OAuthTokenResponse, int]:
+    def exchange(request: TokenRequest) -> tuple[OAuthTokenResponse, int]:
         calls.append(request)
         return token, 200
 
@@ -171,10 +171,10 @@ def test_status_and_refresh_support_an_absent_store(configured: bool):
             "client-secret" if configured else None,
         ),
     )
-    calls: list[requests.Request] = []
+    calls: list[TokenRequest] = []
     token = _token_response()
 
-    def exchange(request: requests.Request) -> tuple[OAuthTokenResponse, int]:
+    def exchange(request: TokenRequest) -> tuple[OAuthTokenResponse, int]:
         calls.append(request)
         return token, 200
 
@@ -203,9 +203,9 @@ def test_status_and_refresh_reload_authorization_between_calls(tmp_path: Path):
 
     auth_store.clear()
     assert source.status() == "configured (legacy authorization server)"
-    calls: list[requests.Request] = []
+    calls: list[TokenRequest] = []
 
-    def exchange(request: requests.Request) -> tuple[OAuthTokenResponse, int]:
+    def exchange(request: TokenRequest) -> tuple[OAuthTokenResponse, int]:
         calls.append(request)
         return _token_response(), 200
 
@@ -246,9 +246,9 @@ def test_status_and_refresh_fail_closed_on_unusable_storage(
         pkce=providers.PkceProvider(),
         bridge=providers.BridgeProvider("client-id", "client-secret"),
     )
-    calls: list[requests.Request] = []
+    calls: list[TokenRequest] = []
 
-    def exchange(request: requests.Request) -> tuple[OAuthTokenResponse, int]:
+    def exchange(request: TokenRequest) -> tuple[OAuthTokenResponse, int]:
         calls.append(request)
         return _token_response(), 200
 

@@ -7,12 +7,10 @@ before returning success to the OAuth client for in-memory token installation.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from dataclasses import dataclass, field
+from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, SecretStr
-
-if TYPE_CHECKING:
-    import requests
 
 
 class OAuthTokenRefreshError(Exception):
@@ -34,6 +32,19 @@ class OAuthPermanentRefreshError(OAuthTokenRefreshError):
     pair while allowing another attempt after either credential changes. Legacy
     rejections without a fingerprint permit retry until a new rejection records one.
     """
+
+
+@dataclass(frozen=True)
+class TokenRequest:
+    """Form-encoded POST request to a token endpoint.
+
+    `auth` is a client ID and secret for HTTP basic authentication. The form data
+    and the credentials are secret, so they are not in the repr.
+    """
+
+    url: str
+    data: dict[str, str] = field(repr=False)
+    auth: tuple[str, str] | None = field(default=None, repr=False)
 
 
 class OAuthTokenResponse(BaseModel):
@@ -77,7 +88,7 @@ class TokenExchange(Protocol):
     """
 
     def __call__(
-        self, request: requests.Request
+        self, request: TokenRequest
     ) -> tuple[OAuthTokenResponse | OAuthErrorResponse, int]: ...
 
 

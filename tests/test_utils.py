@@ -2,7 +2,7 @@ import re
 from unittest import mock
 
 import pytest
-import requests
+from pytest_httpx import HTTPXMock
 
 from mopidy_spotify import utils
 
@@ -54,28 +54,30 @@ def test_group_by_type_sorts():
     ]
 
 
-def test_get_requests_session_uses_configured_proxy():
-    session = utils.get_requests_session(
+def test_get_httpx_client_uses_configured_proxy(httpx_mock: HTTPXMock):
+    httpx_mock.add_response(proxy_url="http://proxy.example.com:8080/")
+    client = utils.get_httpx_client(
         {"scheme": "http", "hostname": "proxy.example.com", "port": 8080}
     )
 
-    assert session.proxies == {
-        "http": "http://proxy.example.com:8080",
-        "https": "http://proxy.example.com:8080",
-    }
+    assert client.get("https://api.spotify.com/").is_success
 
 
-def test_get_requests_session_uses_proxy_env_without_proxy_config(
-    monkeypatch: pytest.MonkeyPatch,
+def test_get_httpx_client_uses_proxy_env_without_proxy_config(
+    httpx_mock: HTTPXMock, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy.example.com:3128")
-    session = utils.get_requests_session(None)
-    request = session.prepare_request(
-        requests.Request("GET", "https://api.spotify.com/")
-    )
+    httpx_mock.add_response(proxy_url="http://env-proxy.example.com:3128/")
+    client = utils.get_httpx_client(None)
 
-    proxies = requests.utils.resolve_proxies(
-        request, session.proxies, trust_env=session.trust_env
-    )
+    assert client.get("https://api.spotify.com/").is_success
 
-    assert proxies["https"] == "http://env-proxy.example.com:3128"
+
+def test_get_httpx_client_follows_redirects(httpx_mock: HTTPXMock):
+    httpx_mock.add_response(
+        url="https://example.com/old", status_code=302, headers={"Location": "/new"}
+    )
+    httpx_mock.add_response(url="https://example.com/new")
+    client = utils.get_httpx_client(None)
+
+    assert client.get("https://example.com/old").is_success

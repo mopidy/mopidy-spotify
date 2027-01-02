@@ -1,8 +1,8 @@
 from unittest import mock
 
+import httpx
 import pytest
-import requests
-import responses
+from pytest_httpx import HTTPXMock
 
 from mopidy_spotify.oauth import device
 
@@ -44,7 +44,7 @@ def authorization() -> device.DeviceAuthorization:
 
 def request_authorization() -> device.DeviceAuthorization:
     return device.request_authorization(
-        requests.Session(),
+        httpx.Client(),
         client_id="client-id",
         scopes=["streaming", "user-read-private"],
         timeout=10,
@@ -53,36 +53,47 @@ def request_authorization() -> device.DeviceAuthorization:
 
 def wait_for_token(authorization: device.DeviceAuthorization) -> str:
     token = device.wait_for_token(
-        requests.Session(), authorization, client_id="client-id", timeout=10
+        httpx.Client(), authorization, client_id="client-id", timeout=10
     )
     return token.access_token.get_secret_value()
 
 
-def add_token_error(error: str) -> None:
-    responses.post(device.TOKEN_URL, json={"error": error}, status=400)
-
-
-@responses.activate
-def test_request_authorization(authorization: device.DeviceAuthorization):
-    responses.post(device.AUTHORIZATION_URL, json=DEVICE_RESPONSE)
-
-    assert request_authorization() == authorization
-    assert responses.calls[0].request.body == (
-        "client_id=client-id&scope=streaming+user-read-private"
+def add_token_error(
+    httpx_mock: HTTPXMock, error: str, *, is_reusable: bool = False
+) -> None:
+    httpx_mock.add_response(
+        method="POST",
+        url=device.TOKEN_URL,
+        json={"error": error},
+        status_code=400,
+        is_reusable=is_reusable,
     )
 
 
-@responses.activate
+def test_request_authorization(
+    httpx_mock: HTTPXMock, authorization: device.DeviceAuthorization
+):
+    httpx_mock.add_response(
+        method="POST", url=device.AUTHORIZATION_URL, json=DEVICE_RESPONSE
+    )
+
+    assert request_authorization() == authorization
+    assert httpx_mock.get_requests()[0].content == (
+        b"client_id=client-id&scope=streaming+user-read-private"
+    )
+
+
 @pytest.mark.parametrize(
     "response",
     [
-        {"body": requests.ConnectionError("no network")},
-        {"json": {"error": "unauthorized_client"}, "status": 400},
+        {"json": {"error": "unauthorized_client"}, "status_code": 400},
         {"json": {"device_code": "secret-device-code"}},
     ],
 )
-def test_request_authorization_reports_failure(response: dict):
-    responses.post(device.AUTHORIZATION_URL, **response)
+def test_request_authorization_reports_bad_response(
+    httpx_mock: HTTPXMock, response: dict
+):
+    httpx_mock.add_response(method="POST", url=device.AUTHORIZATION_URL, **response)
 
     with pytest.raises(
         device.DeviceAuthError, match="could not get a device code"
@@ -92,64 +103,79 @@ def test_request_authorization_reports_failure(response: dict):
     assert "secret" not in str(exc_info.value)
 
 
-@responses.activate
-def test_wait_for_token_sends_device_code(authorization: device.DeviceAuthorization):
-    responses.post(device.TOKEN_URL, json=TOKEN_RESPONSE)
+def test_request_authorization_reports_network_failure(httpx_mock: HTTPXMock):
+    httpx_mock.add_exception(httpx.ConnectError("no network"))
+
+    with pytest.raises(
+        device.DeviceAuthError, match="could not get a device code: no network"
+    ):
+        request_authorization()
+
+
+def test_wait_for_token_sends_device_code(
+    httpx_mock: HTTPXMock, authorization: device.DeviceAuthorization
+):
+    httpx_mock.add_response(method="POST", url=device.TOKEN_URL, json=TOKEN_RESPONSE)
 
     assert wait_for_token(authorization) == "secret-token"
-    assert responses.calls[0].request.body == (
-        "client_id=client-id"
-        "&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"
-        "&device_code=secret-device-code"
+    assert httpx_mock.get_requests()[0].content == (
+        b"client_id=client-id"
+        b"&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"
+        b"&device_code=secret-device-code"
     )
 
 
-@responses.activate
 def test_wait_for_token_polls_until_approved(
-    authorization: device.DeviceAuthorization, clock: mock.Mock
+    httpx_mock: HTTPXMock, authorization: device.DeviceAuthorization, clock: mock.Mock
 ):
-    add_token_error("authorization_pending")
-    add_token_error("slow_down")
-    responses.post(device.TOKEN_URL, body=requests.ConnectionError())
-    responses.post(device.TOKEN_URL, body="<html>", status=502)
-    responses.post(device.TOKEN_URL, json=TOKEN_RESPONSE)
+    add_token_error(httpx_mock, "authorization_pending")
+    add_token_error(httpx_mock, "slow_down")
+    httpx_mock.add_exception(httpx.ConnectError(""), url=device.TOKEN_URL)
+    httpx_mock.add_response(
+        method="POST", url=device.TOKEN_URL, text="<html>", status_code=502
+    )
+    httpx_mock.add_response(method="POST", url=device.TOKEN_URL, json=TOKEN_RESPONSE)
 
     assert wait_for_token(authorization) == "secret-token"
     assert clock.sleep.mock_calls == [mock.call(s) for s in (5, 5, 10, 10, 10)]
 
 
-@responses.activate
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
         ("access_denied", "denied"),
         ("expired_token", "expired"),
-        # The last response repeats until the device code expires.
+        # The response repeats until the device code expires.
         ("authorization_pending", "expired"),
     ],
 )
 def test_wait_for_token_reports_missing_approval(
-    authorization: device.DeviceAuthorization, error: str, expected: str
+    httpx_mock: HTTPXMock,
+    authorization: device.DeviceAuthorization,
+    error: str,
+    expected: str,
 ):
-    add_token_error(error)
+    add_token_error(httpx_mock, error, is_reusable=True)
 
     with pytest.raises(device.DeviceAuthError, match=expected):
         wait_for_token(authorization)
 
 
-@responses.activate
 def test_wait_for_token_logs_unexpected_error(
-    authorization: device.DeviceAuthorization, caplog: pytest.LogCaptureFixture
+    httpx_mock: HTTPXMock,
+    authorization: device.DeviceAuthorization,
+    caplog: pytest.LogCaptureFixture,
 ):
-    responses.post(
-        device.TOKEN_URL,
+    httpx_mock.add_response(
+        method="POST",
+        url=device.TOKEN_URL,
         json={"error": "invalid_request", "error_description": "Went wrong"},
-        status=400,
+        status_code=400,
     )
 
     with pytest.raises(device.DeviceAuthError, match="Went wrong"):
         wait_for_token(authorization)
 
-    assert len(responses.calls) == 1
+    assert len(httpx_mock.get_requests()) == 1
     assert "Unexpected error" in caplog.text
     assert "invalid_request" in caplog.text
