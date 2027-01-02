@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 app = cyclopts.App(help="Spotify extension commands.")
 auth_app = cyclopts.App(
     name="auth",
-    help="Authorize Spotify Web API and playback access.",
+    help="Connect Mopidy to your Spotify account.",
 )
 app.command(auth_app)
 
@@ -53,7 +53,7 @@ def run_auth_command(
     return 0
 
 
-@auth_app.command(help="Authorize Spotify Web API access.")
+@auth_app.command(help="Let Mopidy search Spotify and read your library.")
 def web(
     *,
     storage: Annotated[
@@ -85,7 +85,7 @@ def web(
     return run_auth_command(auth_flow)
 
 
-@auth_app.command(help="Authorize librespot playback credentials.")
+@auth_app.command(help="Let Mopidy play music from Spotify.")
 def playback() -> int:
     config = Config.get_global()
     try:
