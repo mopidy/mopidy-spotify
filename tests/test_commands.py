@@ -144,6 +144,20 @@ def test_logout_clears_credentials_when_auth_state_cleanup_fails(tmp_path: Path)
     assert not auth_state_path.exists()
 
 
+def test_logout_clears_web_authorization_when_playback_path_is_blocked(tmp_path: Path):
+    config = Config({"core": {"data_dir": tmp_path}})
+    auth_store = store.Store(Extension.get_auth_state_path(config))
+    auth_store.persist_pkce_authorization(SecretStr("refresh-token"))
+    (Extension.get_data_dir(config) / "credentials-cache").write_text("blocked")
+
+    with mock.patch.object(Config, "get_global", return_value=config):
+        logout()
+
+    snapshot = auth_store.load()
+    assert snapshot is not None
+    assert snapshot.state == state.Cleared(mode="pkce")
+
+
 def test_auth_command_stores_refresh_token(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -559,3 +573,17 @@ def test_playback_auth_reports_failure(
         assert commands.playback() == 1
 
     assert "went wrong" in caplog.text
+
+
+def test_auth_status_prints_each_line(capsys: pytest.CaptureFixture[str]):
+    config = Config({})
+    with (
+        mock.patch.object(Config, "get_global", return_value=config),
+        mock.patch.object(
+            commands.auth_status, "describe", return_value=("web line", "playback line")
+        ) as describe,
+    ):
+        commands.status()
+
+    describe.assert_called_once_with(config)
+    assert capsys.readouterr().out.splitlines() == ["web line", "playback line"]

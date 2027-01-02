@@ -66,7 +66,7 @@ Install by running:
 sudo python3 -m pip install --break-system-packages mopidy-spotify
 ```
 
-See https://mopidy.com/ext/spotify/ for alternative installation methods.
+See <https://mopidy.com/ext/spotify/> for alternative installation methods.
 
 ## Configuration
 
@@ -96,7 +96,13 @@ commands. Otherwise, run the commands as the same user that runs Mopidy.
 
    Open the link and approve access. The command finishes by itself.
 
-3. Start Mopidy.
+3. Check the result:
+
+   ```sh
+   mopidy spotify auth status
+   ```
+
+4. Start Mopidy.
 
 To remove all saved access, run `mopidy spotify logout`.
 
@@ -118,8 +124,8 @@ follow the steps above:
 - `username` and `password`: Spotify stopped accepting these for playback in
   August 2024.
 - `client_id` and `client_secret`: Not required since January 2027. These still
-  work for library and search, but they depend on a server run by a Mopidy
-  maintainer. To continue to use them, see
+  work for library and search, but they depend on the legacy authorization server,
+  which is run by a Mopidy maintainer. To continue to use them, see
   [provider selection](docs/authentication.md#provider-selection). Playback always
   needs step 2.
 
@@ -130,10 +136,10 @@ The following configuration values are available:
 - `spotify/enabled`: If the Spotify extension should be enabled or not.
   Defaults to `true`.
 
-- `spotify/client_id`: Client ID for the old authentication server. We recommend
+- `spotify/client_id`: Client ID for the legacy authorization server. We recommend
   removing this setting and following the steps above.
 
-- `spotify/client_secret`: Client secret for the old authentication server. We
+- `spotify/client_secret`: Client secret for the legacy authorization server. We
   recommend removing this setting and following the steps above.
 
 - `spotify/bitrate`: Audio bitrate in kbps. `96`, `160`, or `320`.

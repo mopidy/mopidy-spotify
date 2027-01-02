@@ -18,6 +18,7 @@ Spotify's public Web API and librespot playback require different credentials:
 - `mopidy spotify auth playback` runs the device authorization flow described
   under [Playback authorization](#playback-authorization) and stores reusable
   librespot credentials in `credentials-cache/credentials.json`.
+- `mopidy spotify auth status` reports both credential sets independently.
 - Bare `mopidy spotify auth` displays command help. It is reserved for
   eventually running both authorization flows.
 
@@ -25,6 +26,26 @@ The credentials are not interchangeable. Public Web API tokens fail librespot
 playback with `INVALID_CREDENTIALS`. Desktop-client playback credentials do not
 work with Spotify's public Web API. `spotifyaudiosrc` logs in with the credential
 in `credentials-cache`.
+
+Status inspects local state without contacting Spotify. Playback
+`credential stored` means the credentials file exists, not that Spotify still
+accepts it. Web status reports
+saved bridge rejection until the configured credentials change. Storage failure
+in one credential set does not prevent reporting the other.
+
+A rejected status describes a saved permanent error, not a requirement to
+authorize again using the same mode. Recovery may replace authorization or select
+another mode; the status report does not make that choice.
+
+`SpotifyAccessTokenSource.status()` reports Web authorization using the same
+private resolution as `refresh()`. Resolution combines saved state and current
+credentials to permit a provider or explain why no request can be made; status
+does not contact Spotify or change that decision. Provider-specific eligibility
+remains owned by the refresh providers.
+
+`status.describe()` supplies configuration, obtains the Web owner's status, and
+inspects playback independently. It returns both display lines; the CLI only
+prints them.
 
 ### Playback authorization
 

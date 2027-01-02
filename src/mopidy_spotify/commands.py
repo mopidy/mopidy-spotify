@@ -8,6 +8,7 @@ import cyclopts
 from mopidy.config import Config
 
 from mopidy_spotify import Extension, playback_auth
+from mopidy_spotify import status as auth_status
 from mopidy_spotify.oauth import flow, store
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 app = cyclopts.App(help="Spotify extension commands.")
 auth_app = cyclopts.App(
     name="auth",
-    help="Authorize Spotify Web API and playback access.",
+    help="Connect Mopidy to your Spotify account.",
 )
 app.command(auth_app)
 
@@ -52,7 +53,7 @@ def run_auth_command(
     return 0
 
 
-@auth_app.command(help="Authorize Spotify Web API access.")
+@auth_app.command(help="Let Mopidy search Spotify and read your library.")
 def web(
     *,
     storage: Annotated[
@@ -66,7 +67,7 @@ def web(
     legacy: Annotated[
         bool,
         cyclopts.Parameter(
-            help="Use the legacy Mopidy authentication server with configured "
+            help="Use the legacy Mopidy authorization server with configured "
             "client_id and client_secret, replacing local authorization."
         ),
     ] = False,
@@ -84,7 +85,7 @@ def web(
     return run_auth_command(auth_flow)
 
 
-@auth_app.command(help="Authorize librespot playback credentials.")
+@auth_app.command(help="Let Mopidy play music from Spotify.")
 def playback() -> int:
     config = Config.get_global()
     try:
@@ -97,14 +98,19 @@ def playback() -> int:
     return 0
 
 
+@auth_app.command(help="Show authorization status.")
+def status() -> None:
+    for line in auth_status.describe(Config.get_global()):
+        print(line)  # noqa: T201
+
+
 @app.command(help="Logout from Spotify account.")
 def logout() -> None:
     config = Config.get_global()
-    credentials_dir = Extension.get_credentials_dir(config)
-    auth_state_path = Extension.get_auth_state_path(config)
 
     credentials_cleared = True
     try:
+        credentials_dir = Extension.get_credentials_dir(config)
         for root, dirs, files in os.walk(credentials_dir, topdown=False):
             root_path = Path(root)
             for name in files:
@@ -122,6 +128,7 @@ def logout() -> None:
 
     auth_state_cleared = True
     try:
+        auth_state_path = Extension.get_auth_state_path(config)
         store.Store(auth_state_path).clear()
         logger.debug(f"Cleared file {auth_state_path}")
     except Exception as error:  # noqa: BLE001
@@ -138,20 +145,20 @@ def _use_legacy_bridge(config: Config) -> int:
         store.Store(auth_state_path).configure_bridge()
     except store.Error as exc:
         logger.warning(
-            "Could not complete the switch to legacy authentication: %s", exc
+            "Could not complete the switch to the legacy authorization server: %s", exc
         )
         return 1
 
     spotify_config = config.get("spotify", {})
     if not spotify_config.get("client_id") or not spotify_config.get("client_secret"):
         logger.warning(
-            "Legacy authentication selected. Configure both spotify/client_id and "
-            "spotify/client_secret before starting Mopidy. Playback credentials "
+            "Legacy authorization server selected. Configure both spotify/client_id "
+            "and spotify/client_secret before starting Mopidy. Playback credentials "
             "are unchanged."
         )
     else:
         logger.info(
-            "Legacy authentication selected for the next token refresh. "
+            "Legacy authorization server selected for the next token refresh. "
             "Playback credentials are unchanged."
         )
     return 0
