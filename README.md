@@ -10,19 +10,18 @@
 
 > [!WARNING]
 > Spotify now requires two separate approvals: one for your library and search,
-> and one for playback. If playback has stopped working, follow the steps under
-> [Configuration](#configuration).
+> and one for playback. To set up both, follow the steps under
+> [Configuration](#configuration). If search, your library, or playback has
+> stopped working, see [If it stops working](#if-it-stops-working).
 
 Mopidy-Spotify currently has no support for the following:
 
 - Seeking
 - Gapless playback
 - Volume normalization
-- Saving items to My Music ([#108](https://github.com/mopidy/mopidy-spotify/issues/108)) -
-  possible via web API
-- Podcasts ([#201](https://github.com/mopidy/mopidy-spotify/issues/201)) -
-  now possible
-- Radio ([#9](https://github.com/mopidy/mopidy-spotify/issues/9)) - unavailable?
+- Saving items to My Music ([#108](https://github.com/mopidy/mopidy-spotify/issues/108))
+- Podcasts ([#201](https://github.com/mopidy/mopidy-spotify/issues/201))
+- Radio ([#9](https://github.com/mopidy/mopidy-spotify/issues/9))
 - Spotify Connect ([#14](https://github.com/mopidy/mopidy-spotify/issues/14))
 
 Working support for the following features is currently available:
@@ -35,8 +34,8 @@ Working support for the following features is currently available:
 
 ## Dependencies
 
-- A Spotify Premium subscription. Mopidy-Spotify **will not** work with Spotify
-  Free, just Spotify Premium.
+- A Spotify Premium subscription. Mopidy-Spotify **does not** work with Spotify
+  Free.
 
 - Mopidy >= 4.0. The music server that Mopidy-Spotify extends.
 
@@ -102,6 +101,16 @@ commands. Otherwise, run the commands as the same user that runs Mopidy.
    mopidy spotify auth status
    ```
 
+   If both steps were successful, the output is:
+
+   ```text
+   Spotify Web API: authorized (PKCE)
+   Spotify playback: credential stored
+   ```
+
+   The command checks only what is saved on your machine. It does not check if
+   Spotify still accepts it.
+
 4. Start Mopidy.
 
 To remove all saved access, run `mopidy spotify logout`.
@@ -111,15 +120,16 @@ how to [save access in a keyring](docs/authentication.md#refresh-token-storage).
 
 ### If it stops working
 
-- **Search, playlists, or your library fail:** do step 1 again. Spotify ends this
-  access [after six months](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration),
+- **Search, playlists, or your library fail:** do step 1 again, and then
+  restart Mopidy. Spotify ends this access
+  [after six months](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration),
   so you must do this at least two times a year.
 - **Playback fails:** do step 2 again.
 
 ### Migrating from the old setup
 
-Remove these settings from the `[spotify]` section of your configuration, and
-follow the steps above:
+Stop Mopidy, remove these settings from the `[spotify]` section of your
+configuration, and follow the steps above:
 
 - `username` and `password`: Spotify stopped accepting these for playback in
   August 2024.
@@ -145,8 +155,8 @@ The following configuration values are available:
 - `spotify/bitrate`: Audio bitrate in kbps. `96`, `160`, or `320`.
   Defaults to `160`.
 
-- `spotify/volume_normalization`: Whether volume normalization is active or
-  not. Defaults to `true`.
+- `spotify/volume_normalization`: Currently has no effect, because volume
+  normalization is not supported. Defaults to `true`.
 
 - `spotify/timeout`: Seconds before giving up waiting for search results,
   etc. Defaults to `10`.
@@ -186,7 +196,7 @@ The following configuration values are available:
 
 ### Set up development environment
 
-Clone the repo using, e.g. using [gh](https://cli.github.com/):
+Clone the repo, e.g. using [gh](https://cli.github.com/):
 
 ```sh
 gh repo clone mopidy/mopidy-spotify
