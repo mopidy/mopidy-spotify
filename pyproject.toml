@@ -16,7 +16,7 @@ classifiers = [
 dynamic = ["version"]
 dependencies = [
     "filelock >= 3.18",
-    "mopidy >= 4.0.0",
+    "mopidy >= 4.0.2",
     "pykka >= 4.1",
     "requests >= 2.32",
 ]
