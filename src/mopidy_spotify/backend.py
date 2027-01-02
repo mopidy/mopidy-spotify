@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any, ClassVar, cast, override
 
 import pykka
@@ -15,6 +16,8 @@ if TYPE_CHECKING:
     from mopidy.config import Config
 
     from mopidy_spotify.types import SpotifyConfig
+
+logger = logging.getLogger(__name__)
 
 
 class SpotifyBackend(pykka.ThreadingActor, backend.Backend):
@@ -67,10 +70,16 @@ class SpotifyPlaybackProvider(backend.PlaybackProvider):
         self,
         source: Any,  # Gst.Element, but want to avoid Gst imports here
     ) -> None:
-        assert self.backend._web_client  # noqa: S101
+        if not (self._credentials_dir / "credentials.json").is_file():
+            # Playback fails after this, but the GStreamer errors do not tell why.
+            logger.error(
+                "Spotify playback is not authorized. "
+                "Run `mopidy spotify auth playback` to authorize it."
+            )
+
         source.set_property("bitrate", str(self._config["bitrate"]))
+        # `mopidy spotify auth playback` saves the login credential here.
         source.set_property("cache-credentials", self._credentials_dir)
-        source.set_property("access-token", self.backend._web_client.token())
         if self._config["allow_cache"]:
             source.set_property("cache-files", self._cache_location)
             source.set_property("cache-max-size", self._config["cache_size"] * 1048576)

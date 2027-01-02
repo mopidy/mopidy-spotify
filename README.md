@@ -9,21 +9,9 @@
 ## Status
 
 > [!WARNING]
-> Spotify has recently disabled streaming via third-party access tokens, like the one
-> Mopidy-Spotify uses. Current workarounds are to obtain a new credentials.json file
-> using librespot and put that where Mopidy-Spotify expects it. Details at
-> [#437](https://github.com/mopidy/mopidy-spotify/issues/437#issuecomment-5328412090).
-
-> [!WARNING]
-> Spotify has introduced refresh token expiration as described in this
-> [blogpost](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration).
-> In practice this means you'll have to re-authenticate every six months going forward.
-
-> [!WARNING]
-> Spotify have recently disabled username and password login for playback
-> ([#394](https://github.com/mopidy/mopidy-spotify/issues/394)) and we now use
-> access token login. You no longer need to provide your Spotify account
-> username or password.
+> Spotify now requires two separate approvals: one for your library and search,
+> and one for playback. If playback has stopped working, follow the steps under
+> [Configuration](#configuration).
 
 Mopidy-Spotify currently has no support for the following:
 
@@ -52,17 +40,17 @@ Working support for the following features is currently available:
 
 - Mopidy >= 4.0. The music server that Mopidy-Spotify extends.
 
-- `gst-plugins-spotify`, the
-  [GStreamer Rust Plugin](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs) for Spotify
-  playback, based on [librespot](https://github.com/librespot-org/librespot/).
-  _This plugin is not yet available from apt.mopidy.com_. It must be either
-  [built from source](https://github.com/kingosticks/gst-plugins-rs-build/tree/main?tab=readme-ov-file#native-compile)
-  or
-  [Debian packages are available](https://github.com/kingosticks/gst-plugins-rs-build/releases/latest)
-  for some platforms.
+- `gst-plugin-spotify`, the
+  [GStreamer Rust plugin](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs)
+  for Spotify playback, based on
+  [librespot](https://github.com/librespot-org/librespot/).
 
-**We currently prefer a forked version of this plugin which provides better logging.**
-Details in release notes [here](https://github.com/kingosticks/gst-plugins-rs-build/releases/latest).
+  - **Debian 13 and Raspberry Pi OS 13:**
+    [add apt.mopidy.com](https://docs.mopidy.com/stable/installation/packages/),
+    and then run `sudo apt install gst-plugin-spotify`.
+  - **macOS with Homebrew:** the plugin is part of the `gstreamer` package.
+  - **Other systems:**
+    [build the plugin from source](https://github.com/mopidy/gst-plugins-rs-build#compile-from-source).
 
 Verify the GStreamer spotify plugin is correctly installed:
 
@@ -78,62 +66,62 @@ Install by running:
 sudo python3 -m pip install --break-system-packages mopidy-spotify
 ```
 
+See https://mopidy.com/ext/spotify/ for alternative installation methods.
+
 ## Configuration
 
-Before starting Mopidy, authorize Mopidy-Spotify to access your Spotify library:
+Mopidy-Spotify needs your approval two times: one time for your library and
+search, and one time for playback. Do these steps before you start Mopidy.
 
-```sh
-mopidy spotify auth web
-```
+The machine that runs Mopidy does not need a browser. You can run the commands
+over SSH, for example on a Raspberry Pi, and open the links on any device.
 
-Open the displayed URL, approve access in Spotify, then paste the result shown
-by the browser into the terminal. Then start Mopidy. Run the command again if
-Spotify access expires or is revoked. This authorizes library access, not playback.
+If Mopidy runs as a system service, replace `mopidy` with `sudo mopidyctl` in all
+commands. Otherwise, run the commands as the same user that runs Mopidy.
 
-The command prefers your operating-system keyring for storing authorization.
-If the token cannot be saved in keyring, it warns before using a local plaintext file
-protected by file permissions. Use `--storage keyring` to require keyring storage.
-For headless Linux services, see
-[keyring's setup guide](https://pypi.org/project/keyring/#user-content-using-keyring-on-headless-linux-systems).
+1. Give access to your library and search:
 
-Run the command as the same operating-system user that runs Mopidy and with the
-same configuration. If you run Mopidy as a system service, use:
+   ```sh
+   mopidy spotify auth web
+   ```
 
-```sh
-sudo mopidyctl spotify auth web
-```
+   Open the link and approve access. Then copy the result from the browser and
+   paste it into the terminal where you ran the command.
 
-Run `mopidy spotify logout` (or `sudo mopidyctl spotify logout` for a system
-service) to clear library authorization and cached playback credentials.
+2. Give access to playback:
+
+   ```sh
+   mopidy spotify auth playback
+   ```
+
+   Open the link and approve access. The command finishes by itself.
+
+3. Start Mopidy.
+
+To remove all saved access, run `mopidy spotify logout`.
+
+See the [authentication docs](docs/authentication.md) for more details, for example
+how to [save access in a keyring](docs/authentication.md#refresh-token-storage).
+
+### If it stops working
+
+- **Search, playlists, or your library fail:** do step 1 again. Spotify ends this
+  access [after six months](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration),
+  so you must do this at least two times a year.
+- **Playback fails:** do step 2 again.
 
 ### Migrating from the old setup
 
-Existing `client_id` and `client_secret` settings in the `[spotify]` section
-still work, but depend on an authentication server run by a Mopidy maintainer.
-We recommend removing both settings and running the authorization command above
-instead.
+Remove these settings from the `[spotify]` section of your configuration, and
+follow the steps above:
 
-Once authorized with the command, Mopidy keeps using that authorization even if
-`client_id` and `client_secret` remain configured. If access expires or is revoked,
-run the command again; Mopidy will not automatically switch back to the old
-authentication server.
-
-To switch back, run `mopidy spotify auth web --legacy`
-(or `sudo mopidyctl spotify auth web --legacy` for a system service). This removes
-local library authorization but leaves playback credentials unchanged. It records
-your choice even if `client_id` and `client_secret` are missing, and warns you to
-configure both. With both settings present, Mopidy uses the old authentication
-server on the next token refresh; restart Mopidy to switch immediately.
-
-Logout also permits using the old authentication server again. To stay logged
-out instead, remove both settings as well.
-
-See the [authentication docs](docs/authentication.md) for storage options and
-troubleshooting.
-
-> [!IMPORTANT]
-> Remove any `credentials.json` file you may have manually created.
-> You must also do this if you need to reauthorize playback.
+- `username` and `password`: Spotify stopped accepting these for playback in
+  August 2024.
+- `client_id` and `client_secret`: Not required since January 2027. These still
+  work for library and search, but they depend on a server run by a Mopidy
+  maintainer. To continue to use them, see
+  [provider selection](docs/authentication.md#provider-selection). Playback always
+  needs step 2.
 
 ### Configuration values
 
@@ -143,10 +131,10 @@ The following configuration values are available:
   Defaults to `true`.
 
 - `spotify/client_id`: Client ID for the old authentication server. We recommend
-  removing this setting and using the authorization command above.
+  removing this setting and following the steps above.
 
 - `spotify/client_secret`: Client secret for the old authentication server. We
-  recommend removing this setting and using the authorization command above.
+  recommend removing this setting and following the steps above.
 
 - `spotify/bitrate`: Audio bitrate in kbps. `96`, `160`, or `320`.
   Defaults to `160`.
@@ -160,7 +148,8 @@ The following configuration values are available:
 - `spotify/allow_cache`: Whether to allow caching. The cache is stored in a
   "spotify" directory within Mopidy's `core/cache_dir`. Defaults to `true`.
 
-- `spotify/cache_size`: Maximum cache size in MiB. Set to `0` for unlimited. Defaults to `8192`.
+- `spotify/cache_size`: Maximum cache size in MiB. Set to `0` for
+  unlimited. Defaults to `8192`.
 
 - `spotify/allow_playlists`: Whether or not playlists should be exposed.
   Defaults to `true`.
@@ -174,9 +163,11 @@ The following configuration values are available:
 - `spotify/search_track_count`: Maximum number of tracks returned in search
   results. Number between 0 and 50. Defaults to 50.
 
-- `spotify/username`: Deprecated since v5.0.0. Please remove from your configuration file.
+- `spotify/username`: Deprecated since v5.0.0. Please remove from your
+  configuration file.
 
-- `spotify/password`: Deprecated since v5.0.0. Please remove from your configuration file.
+- `spotify/password`: Deprecated since v5.0.0. Please remove from your
+  configuration file.
 
 ## Project resources
 
