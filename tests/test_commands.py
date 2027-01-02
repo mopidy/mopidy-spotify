@@ -333,7 +333,7 @@ def test_web_auth_command_uses_global_config_and_extension_state_path(tmp_path: 
         mock.patch.object(commands.flow, "AuthFlow", return_value=flow) as create,
         mock.patch.object(commands, "run_auth_command", return_value=7) as run,
     ):
-        result = commands.web()
+        result = commands.webapi()
 
     assert result == 7
     create.assert_called_once_with(config, persist_authorization=writer)
@@ -363,7 +363,7 @@ def test_legacy_flag_switches_from_pkce_without_clearing_playback(tmp_path: Path
 
     with mock.patch.object(Config, "get_global", return_value=config):
         with pytest.raises(SystemExit) as result:
-            commands.app(["auth", "web", "--legacy"])
+            commands.app(["auth", "webapi", "--legacy"])
         assert result.value.code == 0
 
     snapshot = auth_store.load()
@@ -402,7 +402,7 @@ def test_legacy_flag_persists_intent_without_complete_credentials(
     auth_store = store.Store(Extension.get_auth_state_path(config))
     auth_store.persist_pkce_authorization(SecretStr("refresh-token"))
     with mock.patch.object(Config, "get_global", return_value=config):
-        assert commands.web(legacy=True) == 0
+        assert commands.webapi(legacy=True) == 0
 
     snapshot = auth_store.load()
     assert snapshot is not None
@@ -426,7 +426,7 @@ def test_legacy_flag_preserves_saved_rejection(tmp_path: Path):
     assert not provider.supports(rejection)
 
     with mock.patch.object(Config, "get_global", return_value=config):
-        assert commands.web(legacy=True) == 0
+        assert commands.webapi(legacy=True) == 0
 
     snapshot = auth_store.load()
     assert snapshot is not None
@@ -455,7 +455,7 @@ def test_legacy_flag_retires_keyring_token(tmp_path: Path):
         )
         assert memory_keyring.load("token-id") == "refresh-token"
 
-        assert commands.web(legacy=True) == 0
+        assert commands.webapi(legacy=True) == 0
 
     assert memory_keyring.load("token-id") is None
 
@@ -479,7 +479,7 @@ def test_legacy_flag_reports_storage_failure(
             store.Store, "configure_bridge", side_effect=store.Error("unavailable")
         ),
     ):
-        assert commands.web(legacy=True) == 1
+        assert commands.webapi(legacy=True) == 1
 
     assert auth_store.load() == previous
     assert "Could not complete the switch" in caplog.text
@@ -500,7 +500,7 @@ def test_web_auth_storage_flag_selects_setup_policy(
         mock.patch.object(commands, "run_auth_command", return_value=0),
     ):
         with pytest.raises(SystemExit) as result:
-            commands.app(["auth", "web", "--storage", policy.value])
+            commands.app(["auth", "webapi", "--storage", policy.value])
         assert result.value.code == 0
 
     create.assert_called_once_with(config, persist_authorization=writer)
@@ -518,7 +518,7 @@ def test_legacy_flag_does_not_access_keyring_without_local_authorization(
         mock.patch.object(Config, "get_global", return_value=config),
         mock.patch.object(keyring, "system") as create,
     ):
-        assert commands.web(legacy=True) == 0
+        assert commands.webapi(legacy=True) == 0
 
     create.assert_not_called()
 
@@ -538,7 +538,7 @@ def test_legacy_flag_rejects_storage_option_without_clearing(
     previous = auth_store.load()
     with mock.patch.object(Config, "get_global", return_value=config):
         with pytest.raises(SystemExit) as result:
-            commands.app(["auth", "web", "--legacy", "--storage", storage_choice])
+            commands.app(["auth", "webapi", "--legacy", "--storage", storage_choice])
         assert result.value.code == 1
 
     assert auth_store.load() == previous

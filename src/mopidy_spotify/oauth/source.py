@@ -50,7 +50,7 @@ class SpotifyAccessTokenSource:
         try:
             snapshot, decision = self._resolve()
         except (store.InvalidManifestError, store.Error) as exc:
-            msg = f"{exc}. Run `mopidy spotify auth web` to replace it."
+            msg = f"{exc}. Run `mopidy spotify auth webapi` to replace it."
             raise OAuthPermanentRefreshError(msg) from exc
 
         auth_state = snapshot.state if snapshot is not None else None
@@ -83,7 +83,7 @@ class SpotifyAccessTokenSource:
                 if next_state.mode == "pkce":
                     detail = (
                         "Spotify refresh token is no longer valid. "
-                        "Run `mopidy spotify auth web` to reauthorize."
+                        "Run `mopidy spotify auth webapi` to reauthorize."
                     )
                 else:
                     detail = error.error_description or error.error

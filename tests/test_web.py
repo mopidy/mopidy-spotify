@@ -925,7 +925,7 @@ def test_get_clears_expired_refresh_token_and_fails_fast(
         "error_code": "invalid_grant",
         "error_description": "Refresh token expired",
     }
-    assert "Run `mopidy spotify auth web` to reauthorize" in caplog.text
+    assert "Run `mopidy spotify auth webapi` to reauthorize" in caplog.text
 
 
 def test_get_keeps_refresh_token_on_transient_refresh_failure(
@@ -1119,7 +1119,7 @@ def test_get_fails_fast_when_auth_json_is_invalid(
     assert (
         "OAuth token refresh failed: Invalid Spotify authorization state" in caplog.text
     )
-    assert "Run `mopidy spotify auth web` to replace it" in caplog.text
+    assert "Run `mopidy spotify auth webapi` to replace it" in caplog.text
 
 
 def test_get_fails_cleanly_when_auth_json_is_not_utf8(

@@ -1,6 +1,6 @@
 # Spotify authentication architecture
 
-`mopidy spotify auth web` authorizes Spotify Web API access using OAuth's Proof
+`mopidy spotify auth webapi` authorizes Spotify Web API access using OAuth's Proof
 Key for Code Exchange (PKCE). Mopidy exchanges the authorization code directly
 with Spotify and stores the refresh token locally. The legacy Mopidy OAuth
 bridge remains supported for existing installations; it holds the Spotify grant
@@ -13,7 +13,7 @@ See the [README](../README.md#configuration) for user setup instructions.
 
 Spotify's public Web API and librespot playback require different credentials:
 
-- `mopidy spotify auth web` runs the local PKCE flow documented below and
+- `mopidy spotify auth webapi` runs the local PKCE flow documented below and
   stores Web API authorization in `auth.json`.
 - `mopidy spotify auth playback` runs the device authorization flow described
   under [Playback authorization](#playback-authorization) and stores reusable
@@ -135,7 +135,7 @@ compatibility path rather than a second credential source for the same request.
 
 Switching to PKCE is sticky: keeping or changing configured bridge credentials
 does not override local authorization or a permanent PKCE error. To return to
-the bridge, run `mopidy spotify auth web --legacy`. The command records explicit
+the bridge, run `mopidy spotify auth webapi --legacy`. The command records explicit
 `bridge/configured` intent, retires any superseded local refresh token, and leaves
 cached playback credentials untouched. Missing credentials do not prevent
 selection: the command warns that both `client_id` and `client_secret` must be
@@ -293,8 +293,8 @@ To use keyring storage, install `keyring` in Mopidy's Python environment:
   example `sudo apt install python3-keyring` on Debian.
 - For a Python installation, install the optional `mopidy-spotify[keyring]` extra.
 
-Then run `mopidy spotify auth web --storage keyring`, or
-`sudo mopidyctl spotify auth web --storage keyring` for a system service.
+Then run `mopidy spotify auth webapi --storage keyring`, or
+`sudo mopidyctl spotify auth webapi --storage keyring` for a system service.
 The keyring must be accessible and unlocked for the Mopidy user, especially for
 headless services. `--storage keyring` is strict: failure to save the returned
 token fails authorization without selecting plaintext storage. `--storage plaintext`
@@ -360,11 +360,11 @@ and coordinate with active writers through the store lock.
 | ------------------------------------ | -------------------------------------- | --------------------------------------------------------------- |
 | Missing auth state                   | Unchanged                              | Use configured bridge credentials, if complete.                 |
 | Selected bridge without credentials  | `bridge/configured`                    | Configure both bridge credentials and restart Mopidy.           |
-| Invalid or unreadable auth state     | Unchanged                              | Replace it with `mopidy spotify auth web`.                      |
+| Invalid or unreadable auth state     | Unchanged                              | Replace it with `mopidy spotify auth webapi`.                   |
 | Missing keyring entry                | Unchanged                              | Restore keyring access or reauthorize; never fall back inline.  |
 | Unavailable keyring backend          | Unchanged                              | Restore the backend or reauthorize with an explicit backend.    |
 | Transient provider or network error  | Unchanged                              | Retry on the next refresh.                                      |
-| Permanent PKCE error                 | `pkce/permanent_error`                 | Run `mopidy spotify auth web` again.                            |
+| Permanent PKCE error                 | `pkce/permanent_error`                 | Run `mopidy spotify auth webapi` again.                         |
 | Permanent bridge error               | `bridge/permanent_error` with credential fingerprint | Change either bridge credential and restart; unchanged credentials remain blocked. |
 | Legacy bridge error without fingerprint | `bridge/permanent_error` without credential fingerprint | Retry; a new permanent rejection records a fingerprint. |
 | Refresh token rotation               | `pkce/authorized` with the new token   | Automatic, if the original state is still current.              |
