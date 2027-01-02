@@ -40,17 +40,17 @@ Working support for the following features is currently available:
 
 - Mopidy >= 4.0. The music server that Mopidy-Spotify extends.
 
-- `gst-plugins-spotify`, the
-  [GStreamer Rust Plugin](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs) for Spotify
-  playback, based on [librespot](https://github.com/librespot-org/librespot/).
-  _This plugin is not yet available from apt.mopidy.com_. It must be either
-  [built from source](https://github.com/kingosticks/gst-plugins-rs-build/tree/main?tab=readme-ov-file#native-compile)
-  or
-  [Debian packages are available](https://github.com/kingosticks/gst-plugins-rs-build/releases/latest)
-  for some platforms.
+- `gst-plugin-spotify`, the
+  [GStreamer Rust plugin](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs)
+  for Spotify playback, based on
+  [librespot](https://github.com/librespot-org/librespot/).
 
-**We currently prefer a forked version of this plugin which provides better logging.**
-See the [release notes of the fork](https://github.com/kingosticks/gst-plugins-rs-build/releases/latest).
+  - **Debian 13 and Raspberry Pi OS 13:**
+    [add apt.mopidy.com](https://docs.mopidy.com/stable/installation/packages/),
+    and then run `sudo apt install gst-plugin-spotify`.
+  - **macOS with Homebrew:** the plugin is part of the `gstreamer` package.
+  - **Other systems:**
+    [build the plugin from source](https://github.com/mopidy/gst-plugins-rs-build#compile-from-source).
 
 Verify the GStreamer spotify plugin is correctly installed:
 
@@ -65,6 +65,8 @@ Install by running:
 ```sh
 sudo python3 -m pip install --break-system-packages mopidy-spotify
 ```
+
+See https://mopidy.com/ext/spotify/ for alternative installation methods.
 
 ## Configuration
 
