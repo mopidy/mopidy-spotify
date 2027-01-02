@@ -67,7 +67,7 @@ def web(
     legacy: Annotated[
         bool,
         cyclopts.Parameter(
-            help="Use the legacy Mopidy authentication server with configured "
+            help="Use the legacy Mopidy authorization server with configured "
             "client_id and client_secret, replacing local authorization."
         ),
     ] = False,
@@ -145,20 +145,20 @@ def _use_legacy_bridge(config: Config) -> int:
         store.Store(auth_state_path).configure_bridge()
     except store.Error as exc:
         logger.warning(
-            "Could not complete the switch to legacy authentication: %s", exc
+            "Could not complete the switch to the legacy authorization server: %s", exc
         )
         return 1
 
     spotify_config = config.get("spotify", {})
     if not spotify_config.get("client_id") or not spotify_config.get("client_secret"):
         logger.warning(
-            "Legacy authentication selected. Configure both spotify/client_id and "
-            "spotify/client_secret before starting Mopidy. Playback credentials "
+            "Legacy authorization server selected. Configure both spotify/client_id "
+            "and spotify/client_secret before starting Mopidy. Playback credentials "
             "are unchanged."
         )
     else:
         logger.info(
-            "Legacy authentication selected for the next token refresh. "
+            "Legacy authorization server selected for the next token refresh. "
             "Playback credentials are unchanged."
         )
     return 0

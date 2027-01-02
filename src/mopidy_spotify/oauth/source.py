@@ -62,7 +62,7 @@ class SpotifyAccessTokenSource:
                 raise OAuthPermanentRefreshError(detail)
             case _LegacyCredentialsMissing():
                 msg = (
-                    "Legacy authentication is selected. Configure both "
+                    "The legacy authorization server is selected. Configure both "
                     "spotify/client_id and spotify/client_secret."
                 )
                 raise OAuthTokenRefreshError(msg)
