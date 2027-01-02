@@ -1,20 +1,13 @@
 import pathlib
-from importlib.metadata import PackageNotFoundError, version
 from typing import override
 
 import cyclopts
 from mopidy import config, ext
 
-try:
-    __version__ = version("mopidy-spotify")
-except PackageNotFoundError:
-    __version__ = "0.0.0+local"
-
 
 class Extension(ext.Extension):
     dist_name = "mopidy-spotify"
     ext_name = "spotify"
-    version = __version__
 
     @override
     def get_default_config(self) -> str:
