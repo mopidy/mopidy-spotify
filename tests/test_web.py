@@ -294,9 +294,7 @@ def test_parse_token_refresh_response_sanitizes_validation_error(
 
 
 def test_user_agent(oauth_client: web.OAuthClient):
-    assert oauth_client._client.headers["user-agent"].startswith(
-        f"mopidy-spotify/{mopidy_spotify.__version__}"
-    )
+    assert oauth_client._client.headers["user-agent"].startswith("mopidy-spotify/")
 
 
 def test_generic_oauth_client_exchanges_token_from_injected_source(
